@@ -45,7 +45,65 @@ test('SEC facts match issuer, fiscal period and accession and exclude quarterly 
     { label: 'Net income', value: -30 },
   ])
   assert.ok(report?.url.startsWith('https://www.sec.gov/Archives/edgar/data/320193/'))
+  assert.equal(report?.history.length, 1)
+  assert.equal(report?.history[0].metrics.assets, 20)
+  assert.equal(report?.history[0].metrics.netIncome, -30)
   assert.throws(() => annualFacts(input, 123))
+})
+
+test('annualFacts extracts up to five chronological fiscal years with extended metrics and diluted shares', () => {
+  const years = [2021, 2022, 2023, 2024, 2025, 2026]
+  const makeFlow = (year: number, val: number) => ({
+    form: '10-K',
+    start: `${year - 1}-10-01`,
+    end: `${year}-09-30`,
+    filed: `${year}-11-01`,
+    val,
+    accn: `0000320193-${String(year).slice(-2)}-000100`,
+  })
+  const makeInstant = (year: number, val: number) => ({
+    form: '10-K',
+    end: `${year}-09-30`,
+    filed: `${year}-11-01`,
+    val,
+    accn: `0000320193-${String(year).slice(-2)}-000100`,
+  })
+  const input = {
+    cik: 320193,
+    facts: {
+      'us-gaap': {
+        Revenues: { units: { USD: years.map((y, i) => makeFlow(y, 100 + i * 20)) } },
+        GrossProfit: { units: { USD: years.map((y, i) => makeFlow(y, 45 + i * 10)) } },
+        NetIncomeLoss: { units: { USD: years.map((y, i) => makeFlow(y, 25 + i * 5)) } },
+        NetCashProvidedByUsedInOperatingActivities: {
+          units: { USD: years.map((y, i) => makeFlow(y, 30 + i * 6)) },
+        },
+        PaymentsToAcquirePropertyPlantAndEquipment: {
+          units: { USD: years.map((y) => makeFlow(y, 8)) },
+        },
+        CashAndCashEquivalentsAtCarryingValue: {
+          units: { USD: years.map((y) => makeInstant(y, 50)) },
+        },
+        Assets: { units: { USD: years.map((y) => makeInstant(y, 300)) } },
+        WeightedAverageNumberOfDilutedSharesOutstanding: {
+          units: { shares: years.map((y) => makeFlow(y, 10)) },
+        },
+      },
+    },
+  }
+  const report = annualFacts(input, 320193)
+  assert.ok(report)
+  assert.equal(report.history.length, 5)
+  assert.deepEqual(
+    report.history.map((h) => h.end.slice(0, 4)),
+    ['2022', '2023', '2024', '2025', '2026'],
+  )
+  const latest = report.history[4]
+  assert.equal(latest.metrics.revenue, 200)
+  assert.equal(latest.metrics.grossProfit, 95)
+  assert.equal(latest.metrics.capex, 8)
+  assert.equal(latest.metrics.cash, 50)
+  assert.equal(latest.metrics.dilutedShares, 10)
 })
 
 test('daily bars reject impossible candles and symbol swaps', () => {

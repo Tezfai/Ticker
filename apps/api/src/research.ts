@@ -15,13 +15,119 @@ const fact = z.object({
   val: z.number().int(),
   accn: z.string().regex(/^\d{10}-\d{2}-\d{6}$/),
 })
-const metrics = [
-  ['Assets', 'Assets'],
-  ['Liabilities', 'Liabilities'],
-  ['Net income', 'NetIncomeLoss'],
-  ['Revenue', 'RevenueFromContractWithCustomerExcludingAssessedTax', 'Revenues', 'SalesRevenueNet'],
-  ['Operating cash flow', 'NetCashProvidedByUsedInOperatingActivities'],
+type MetricKey =
+  | 'assets'
+  | 'liabilities'
+  | 'netIncome'
+  | 'revenue'
+  | 'operatingCashFlow'
+  | 'grossProfit'
+  | 'operatingIncome'
+  | 'capex'
+  | 'cash'
+  | 'equity'
+  | 'dilutedShares'
+
+type MetricSpec = {
+  key: MetricKey
+  label: string
+  unit: 'USD' | 'shares'
+  instant: boolean
+  legacy?: boolean
+  tags: string[]
+}
+
+const metricSpecs: MetricSpec[] = [
+  { key: 'assets', label: 'Assets', unit: 'USD', instant: true, legacy: true, tags: ['Assets'] },
+  {
+    key: 'liabilities',
+    label: 'Liabilities',
+    unit: 'USD',
+    instant: true,
+    legacy: true,
+    tags: ['Liabilities'],
+  },
+  {
+    key: 'netIncome',
+    label: 'Net income',
+    unit: 'USD',
+    instant: false,
+    legacy: true,
+    tags: ['NetIncomeLoss'],
+  },
+  {
+    key: 'revenue',
+    label: 'Revenue',
+    unit: 'USD',
+    instant: false,
+    legacy: true,
+    tags: ['RevenueFromContractWithCustomerExcludingAssessedTax', 'Revenues', 'SalesRevenueNet'],
+  },
+  {
+    key: 'operatingCashFlow',
+    label: 'Operating cash flow',
+    unit: 'USD',
+    instant: false,
+    legacy: true,
+    tags: ['NetCashProvidedByUsedInOperatingActivities'],
+  },
+  {
+    key: 'grossProfit',
+    label: 'Gross profit',
+    unit: 'USD',
+    instant: false,
+    tags: ['GrossProfit'],
+  },
+  {
+    key: 'operatingIncome',
+    label: 'Operating income',
+    unit: 'USD',
+    instant: false,
+    tags: ['OperatingIncomeLoss'],
+  },
+  {
+    key: 'capex',
+    label: 'Capital expenditures',
+    unit: 'USD',
+    instant: false,
+    tags: ['PaymentsToAcquirePropertyPlantAndEquipment'],
+  },
+  {
+    key: 'cash',
+    label: 'Cash & equivalents',
+    unit: 'USD',
+    instant: true,
+    tags: [
+      'CashAndCashEquivalentsAtCarryingValue',
+      'CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents',
+    ],
+  },
+  {
+    key: 'equity',
+    label: 'Stockholders equity',
+    unit: 'USD',
+    instant: true,
+    tags: ['StockholdersEquity'],
+  },
+  {
+    key: 'dilutedShares',
+    label: 'Diluted shares',
+    unit: 'shares',
+    instant: false,
+    tags: ['WeightedAverageNumberOfDilutedSharesOutstanding'],
+  },
 ]
+
+export type AnnualStatement = {
+  end: string
+  filed: string
+  form: '10-K' | '10-K/A'
+  url: string
+  metrics: Partial<Record<MetricKey, number>>
+}
+
+const secIndexUrl = (cik: number, accn: string) =>
+  `https://www.sec.gov/Archives/edgar/data/${cik}/${accn.replaceAll('-', '')}/${accn}-index.htm`
 
 export function annualFacts(raw: unknown, cik: number) {
   const response = z
@@ -31,45 +137,86 @@ export function annualFacts(raw: unknown, cik: number) {
     })
     .parse(raw)
   if (response.cik !== cik) throw new Error('Issuer mismatch')
-  const entries = metrics.flatMap(([label, ...names]) =>
-    names.flatMap((name) => {
+  const entries = metricSpecs.flatMap((spec) =>
+    spec.tags.flatMap((name) => {
       const units = z
-        .object({ units: z.object({ USD: z.array(z.unknown()) }) })
+        .object({ units: z.record(z.string(), z.array(z.unknown())) })
         .safeParse(response.facts['us-gaap'][name])
       if (!units.success) return []
-      return units.data.units.USD.flatMap((value) => {
+      const bucket = units.data.units[spec.unit]
+      if (!Array.isArray(bucket)) return []
+      return bucket.flatMap((value) => {
         const parsed = fact.safeParse(value)
         if (!parsed.success) return []
         const item = parsed.data
-        if (label === 'Assets' || label === 'Liabilities') {
+        if (spec.instant) {
           if (item.start) return []
         } else {
           if (!item.start) return []
           const duration = (Date.parse(item.end) - Date.parse(item.start)) / day
           if (duration < 350 || duration > 375) return []
         }
-        return [{ label, ...item }]
+        return [{ key: spec.key, label: spec.label, legacy: Boolean(spec.legacy), ...item }]
       })
     }),
   )
-  const latest = entries.sort(
+  const legacyEntries = entries.filter((e) => e.legacy)
+  const latest = legacyEntries.sort(
     (a, b) => b.end.localeCompare(a.end) || b.filed.localeCompare(a.filed),
   )[0]
   if (!latest) return null
-  const rows = metrics.flatMap(([label]) => {
-    const matches = entries.filter(
-      (e) => e.label === label && e.end === latest.end && e.accn === latest.accn,
-    )
-    const values = new Set(matches.map((e) => e.val))
-    return values.size === 1 ? [{ label, value: matches[0].val }] : []
-  })
+  const rows = metricSpecs
+    .filter((spec) => spec.legacy)
+    .flatMap((spec) => {
+      const matches = legacyEntries.filter(
+        (e) => e.key === spec.key && e.end === latest.end && e.accn === latest.accn,
+      )
+      const values = new Set(matches.map((e) => e.val))
+      return values.size === 1 ? [{ label: spec.label, value: matches[0].val }] : []
+    })
   if (!rows.length) return null
+
+  // Build up to 5 distinct annual fiscal periods in chronological order.
+  const ends = [...new Set(entries.map((e) => e.end))]
+    .sort((a, b) => b.localeCompare(a))
+    .slice(0, 5)
+    .reverse()
+
+  const history: AnnualStatement[] = ends.flatMap((end) => {
+    const forEnd = entries
+      .filter((e) => e.end === end)
+      .sort((a, b) => b.filed.localeCompare(a.filed) || b.accn.localeCompare(a.accn))
+    const rep = forEnd[0]
+    if (!rep) return []
+    const statementMetrics: Partial<Record<MetricKey, number>> = {}
+    for (const spec of metricSpecs) {
+      const keyEntries = forEnd.filter((e) => e.key === spec.key)
+      if (!keyEntries.length) continue
+      const newestAccn = keyEntries[0].accn
+      const sameAccn = keyEntries.filter((e) => e.accn === newestAccn)
+      const values = new Set(sameAccn.map((e) => e.val))
+      if (values.size === 1) statementMetrics[spec.key] = sameAccn[0].val
+    }
+    return Object.keys(statementMetrics).length
+      ? [
+          {
+            end,
+            filed: rep.filed,
+            form: rep.form,
+            url: secIndexUrl(cik, rep.accn),
+            metrics: statementMetrics,
+          },
+        ]
+      : []
+  })
+
   return {
     rows,
     end: latest.end,
     filed: latest.filed,
     form: latest.form,
-    url: `https://www.sec.gov/Archives/edgar/data/${cik}/${latest.accn.replaceAll('-', '')}/${latest.accn}-index.htm`,
+    url: secIndexUrl(cik, latest.accn),
+    history,
   }
 }
 

@@ -22,6 +22,7 @@ The root scripts run Biome formatting and lint (`npm run lint`), strict TypeScri
 - **Briefing and search** (`apps/mobile/test/briefing.test.ts`, `discovery.test.ts`, `market.test.ts`) cover headline matching, event mutes, bookmark validation and capacity, search ranking, fresh movers, ordering and market pin limits.
 - **Compare and allocation** (`apps/mobile/test/compare.test.ts`, `chart.test.ts`, `briefing.test.ts`) cover percentage scales, flat and mismatched histories, sample labels, stale quotes, large balances and allocation rounding.
 - **Structured theses (F-08)** (`apps/mobile/test/theses.test.ts`) cover catalog asset validation, immutable revision appending, target-price and `±0.8%` directional resolution, early invalidation, calibration totals retaining hidden losers, and storage payload validation.
+- **Financials & Valuation Lab (F-16)** (`apps/api/test/research.test.ts`, `apps/mobile/test/valuation.test.ts`) cover 5-year SEC XBRL extraction with diluted shares and extended metrics, compact USD/multiple/percent formatting, margin/FCF/CAGR/implied-multiple formulas, fail-closed missing-input handling, and hand-verified 5-year DCF Bear/Base/Bull monotonicity.
 
 ## Isolated database policy tests
 
@@ -47,3 +48,4 @@ Start both servers (`npm run api` and `npm run mobile`) on trusted Wi-Fi and tes
 7. **Compare.** Change the second coin and drag across the plot. Verify both lines begin at zero and the 24-hour difference is labeled separately. Test stale quotes and unequal sample counts. Neither should yield an overlay.
 8. **Portfolio.** Add and edit several positions. Check allocation totals, the Other group, stale data suppression and the eye button across restarts and accounts. Verify hidden amounts remain absent from screen reader labels. Confirm the editor shows the selected quantity.
 9. **Structured theses (F-08).** Open a coin and a US stock, record a forecast thesis anchored to a fresh price, append an immutable `v2` revision, expand **History**, test **Hide** / **Invalidate**, and verify the **Theses & calibration** scorecard on Profile retains hidden theses in its totals after a restart.
+10. **Financials & Valuation Lab (F-16).** Open a US stock (e.g., `AAPL`, `MSFT`, `NVDA`), switch the 5-year bar chart between **Revenue**, **Net income**, and **Free cash flow**, tap an earlier fiscal year to inspect its SEC filing link, review **Key ratios**, and open **Valuation lab** to test **Bear / Base / Bull** presets and growth / WACC / terminal-multiple steppers.

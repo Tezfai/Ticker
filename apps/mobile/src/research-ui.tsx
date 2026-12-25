@@ -41,6 +41,8 @@ import { PriceCard } from './price-row'
 import { SortControl } from './sort-control'
 import { type ThesesHandle, ThesisSection } from './theses-ui'
 import { Button, Checkmark, Field, Heading, Link, Notice, Screen, s, useColors } from './ui'
+import type { AnnualStatement } from './valuation'
+import { FinancialsLab } from './valuation-ui'
 
 type Point = { date: string; close: number; open?: number; high?: number; low?: number }
 type Result = {
@@ -55,6 +57,7 @@ type Result = {
     filed: string
     url: string
     rows: { label: string; value: number }[]
+    history?: AnnualStatement[]
   } | null
 }
 const positive = (n: unknown) => typeof n === 'number' && Number.isFinite(n) && n > 0
@@ -80,15 +83,28 @@ function parseResult(input: unknown) {
       (r.quote.change !== null && !Number.isFinite(r.quote.change)))
   )
     throw new Error()
+  const secIndex = /^https:\/\/www\.sec\.gov\/Archives\/edgar\/data\/\d+\/\d+\/[\d-]+-index\.htm$/
   if (
     r.annual &&
-    (!/^https:\/\/www\.sec\.gov\/Archives\/edgar\/data\/\d+\/\d+\/[\d-]+-index\.htm$/.test(
-      r.annual.url,
-    ) ||
+    (!secIndex.test(r.annual.url) ||
       !Array.isArray(r.annual.rows) ||
       r.annual.rows.some(
         (row) => !Number.isSafeInteger(row.value) || typeof row.label !== 'string',
-      ))
+      ) ||
+      (r.annual.history !== undefined &&
+        (!Array.isArray(r.annual.history) ||
+          r.annual.history.length > 5 ||
+          r.annual.history.some(
+            (h) =>
+              !h ||
+              !secIndex.test(h.url) ||
+              !Number.isFinite(Date.parse(h.end)) ||
+              !Number.isFinite(Date.parse(h.filed)) ||
+              !['10-K', '10-K/A'].includes(h.form) ||
+              !h.metrics ||
+              typeof h.metrics !== 'object' ||
+              Object.values(h.metrics).some((v) => v !== undefined && !Number.isSafeInteger(v)),
+          ))))
   )
     throw new Error()
   return r
@@ -521,39 +537,24 @@ export function Instrument({
         </View>
       ) : null}
       {section === 'USD' && details ? (
-        <View style={{ gap: 14 }}>
-          <Text style={[s.label, { fontSize: 19, color: c.ink }]}>Annual financials</Text>
-          {facts ? (
-            <>
-              <Text style={[s.small, { color: c.muted }]}>
-                SEC · {facts.form} · USD · Year ended {facts.end}
-              </Text>
-              {facts.rows.map((row) => (
-                <View
-                  style={[
-                    s.row,
-                    {
-                      justifyContent: 'space-between',
-                      flexWrap: 'wrap',
-                      paddingTop: 12,
-                      borderTopWidth: 1,
-                      borderColor: c.line,
-                    },
-                  ]}
-                  key={row.label}
-                >
-                  <Text style={[s.small, { color: c.muted }]}>{row.label}</Text>
-                  <Text style={[s.label, { color: c.ink }]}>
-                    {row.value.toLocaleString('en-US')}
-                  </Text>
-                </View>
-              ))}
-              <Link label={`View SEC filing · ${facts.filed} ↗`} onPress={() => open(facts.url)} />
-            </>
-          ) : (
+        facts ? (
+          <FinancialsLab
+            annual={facts}
+            currentPrice={
+              quote && !marketStale(quote.at, now)
+                ? quote.price
+                : last && !marketStale(last.date, now)
+                  ? last.close
+                  : null
+            }
+            onOpenFiling={open}
+          />
+        ) : (
+          <View style={{ gap: 8 }}>
+            <Text style={[s.label, { fontSize: 19, color: c.ink }]}>Annual financials</Text>
             <Text style={[s.small, { color: c.muted }]}>Annual SEC facts unavailable</Text>
-          )}
-        </View>
+          </View>
+        )
       ) : null}
       {section === 'CAD' ? (
         <Link
