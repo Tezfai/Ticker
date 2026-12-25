@@ -84,33 +84,26 @@ function Card({
   )
 }
 
-export function StockHome({
-  username,
-  followed,
-  back,
-  onOpenStock,
-}: {
-  username: string
-  followed: string[]
-  back: () => void
-  onOpenStock?: (symbol: string) => void
-}) {
-  const c = useColors()
+export function useFilings(attempt: number, enabled = true) {
   const [feed, setFeed] = useState<Feed | null>(null)
-  const [selected, setSelected] = useState<Filing | null>(null)
   const [failed, setFailed] = useState(false)
-  const [loading, setLoading] = useState(true)
-  const [attempt, reload] = useState(0)
-  const [latest, setLatest] = useState(false)
-  const [shown, setShown] = useState(pageSize)
+  const [loading, setLoading] = useState(enabled)
   const [muted, setMuted] = useState<string[]>([])
   useEffect(() => {
+    if (!enabled) return
+    let active = true
     SecureStore.getItemAsync(mutedKey)
-      .then((value) => setMuted(value ? value.split(',') : []))
+      .then((value) => {
+        if (active) setMuted(value ? value.split(',') : [])
+      })
       .catch(() => {})
-  }, [])
+    return () => {
+      active = false
+    }
+  }, [enabled])
   // biome-ignore lint/correctness/useExhaustiveDependencies: attempt repeats the request
   useEffect(() => {
+    if (!enabled) return
     const controller = new AbortController()
     let active = true
     const timer = setTimeout(() => controller.abort(), 45000)
@@ -132,7 +125,27 @@ export function StockHome({
       clearTimeout(timer)
       controller.abort()
     }
-  }, [attempt])
+  }, [attempt, enabled])
+  return { feed, failed: enabled && failed, loading: enabled && loading, muted, setMuted }
+}
+
+export function StockHome({
+  username,
+  followed,
+  back,
+  onOpenStock,
+}: {
+  username: string
+  followed: string[]
+  back: () => void
+  onOpenStock?: (symbol: string) => void
+}) {
+  const c = useColors()
+  const [selected, setSelected] = useState<Filing | null>(null)
+  const [attempt, reload] = useState(0)
+  const [latest, setLatest] = useState(false)
+  const [shown, setShown] = useState(pageSize)
+  const { feed, failed, loading, muted, setMuted } = useFilings(attempt)
   const list = useMemo(
     () => (feed ? (latest ? latestFeed(feed, muted) : rankFeed(feed, followed, muted)) : []),
     [feed, latest, muted, followed],

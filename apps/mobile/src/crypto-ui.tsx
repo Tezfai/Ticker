@@ -2,7 +2,7 @@ import * as WebBrowser from 'expo-web-browser'
 import { useEffect, useState } from 'react'
 import { AppState, Pressable, Text, View } from 'react-native'
 import { apiOrigin } from './api'
-import { cryptoTimeLabels, formatShortDate } from './chart'
+import { cryptoSampleLabels } from './chart'
 import { assets, priceText, type Quote, stalePrice, when } from './crypto'
 import { ChangeBadge, PriceChart, type ScrubPoint } from './price-chart'
 import { s, useColors } from './ui'
@@ -30,16 +30,7 @@ export function Detail({ quote, now }: { quote: Quote; now: number }) {
   const low = hasChart ? Math.min(...week) : 0
   const high = hasChart ? Math.max(...week) : 0
   const time = when(updatedAt)
-  const endMs = Date.parse(updatedAt)
-  const xTicks =
-    hasChart && Number.isFinite(endMs)
-      ? [
-          formatShortDate(new Date(endMs - 7 * 86400000).toISOString()),
-          formatShortDate(new Date(endMs - 3.5 * 86400000).toISOString()),
-          formatShortDate(new Date(endMs).toISOString()),
-        ]
-      : undefined
-  const labels = hasChart ? cryptoTimeLabels(week.length, updatedAt) : undefined
+  const labels = cryptoSampleLabels(week.length)
   const displayPrice = scrub ? scrub.value : price
   const displayChange = scrub ? scrub.delta : change24h
   return (
@@ -80,7 +71,7 @@ export function Detail({ quote, now }: { quote: Quote; now: number }) {
             values={week}
             change={stale ? null : change24h}
             labels={labels}
-            xTicks={xTicks}
+            xTicks={['7d start', 'Latest sample']}
             onScrub={setScrub}
           />
         </View>
@@ -120,12 +111,18 @@ export function usePreview<T>(
   path: string,
   parse: (data: unknown, now: number) => T,
   attempt: number,
+  enabled = true,
 ) {
   const [data, setData] = useState<T>()
   const [note, setNote] = useState('')
-  const [loading, setLoading] = useState(true)
+  const [loading, setLoading] = useState(enabled)
   // biome-ignore lint/correctness/useExhaustiveDependencies: attempt triggers reload
   useEffect(() => {
+    if (!enabled) {
+      setLoading(false)
+      setNote('')
+      return
+    }
     if (!__DEV__) {
       setNote('Available in private development.')
       setLoading(false)
@@ -175,7 +172,7 @@ export function usePreview<T>(
       controller.abort()
       clearTimeout(timer)
     }
-  }, [attempt, path, parse])
+  }, [attempt, path, parse, enabled])
   return { data, note, loading }
 }
 export function useRefresh() {

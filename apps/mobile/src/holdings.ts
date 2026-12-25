@@ -39,6 +39,22 @@ export function totalCents(holdings: Holdings, prices: Map<Asset, Quote>, now: n
   }
   return total
 }
+
+// Largest remainders distribute the last tenths so rounded slices total exactly 100%.
+// Keep the original integer precision even for balances beyond Number.MAX_SAFE_INTEGER.
+export function allocation(holdings: Holdings, prices: Map<Asset, Quote>, now: number) {
+  const total = totalCents(holdings, prices, now)
+  if (total === null || total === 0n) return []
+  const rows = (Object.keys(holdings) as Asset[]).map((id) => {
+    const cents = positionCents(holdings[id] ?? '', prices.get(id)?.price ?? 0)
+    const scaled = cents * 1000n
+    return { id, cents, tenths: Number(scaled / total), remainder: scaled % total }
+  })
+  const left = 1000 - rows.reduce((sum, row) => sum + row.tenths, 0)
+  rows.sort((a, b) => (a.remainder === b.remainder ? 0 : a.remainder > b.remainder ? -1 : 1))
+  for (const row of rows.slice(0, left)) row.tenths++
+  return rows.sort((a, b) => (a.cents === b.cents ? 0 : a.cents > b.cents ? -1 : 1))
+}
 export function formatCents(value: bigint) {
   const dollars = String(value / 100n).replace(/\B(?=(\d{3})+(?!\d))/g, ',')
   return `$${dollars}.${String(value % 100n).padStart(2, '0')}`

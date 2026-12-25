@@ -178,18 +178,8 @@ export function axisDates(dates: string[]): string[] {
   ]
 }
 
-export function cryptoTimeLabels(count: number, updatedAt: string): string[] {
-  const endMs = Date.parse(updatedAt)
-  if (!Number.isFinite(endMs) || count < 2) return []
-  const spanMs = 7 * 86400000
-  const fmt = new Intl.DateTimeFormat('en-US', {
-    month: 'short',
-    day: 'numeric',
-    hour: 'numeric',
-    minute: '2-digit',
-  })
-  return Array.from({ length: count }, (_, i) => {
-    const ms = endMs - spanMs * (1 - i / (count - 1))
-    return fmt.format(ms)
-  })
+// The quote has a timestamp, but the provider's seven-day series is un-timed.
+export function cryptoSampleLabels(count: number): string[] {
+  if (count < 2) return []
+  return Array.from({ length: count }, (_, i) => `Sample ${i + 1} of ${count}`)
 }

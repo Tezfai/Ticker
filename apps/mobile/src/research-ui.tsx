@@ -1,8 +1,9 @@
 import * as WebBrowser from 'expo-web-browser'
 import ChevronRight from 'lucide-react-native/icons/chevron-right'
+import RefreshCw from 'lucide-react-native/icons/refresh-cw'
 import SlidersHorizontal from 'lucide-react-native/icons/sliders-horizontal'
 import Star from 'lucide-react-native/icons/star'
-import { type ReactNode, useEffect, useState } from 'react'
+import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { ActivityIndicator, Pressable, Text, View } from 'react-native'
 import { apiOrigin } from './api'
 import { axisDates, formatChartValue, formatShortDate } from './chart'
@@ -18,14 +19,17 @@ import {
   catalog,
   dailyChange,
   type Market,
+  type MarketOrder,
   marketNames,
   marketRows,
   marketStale,
+  nextMarketPins,
+  orderInstruments,
   parseList,
   sources,
 } from './market'
 import { MarketSummary, useMarketSummary } from './market-ui'
-import { maxSymbols, toggle } from './model'
+import { maxSymbols } from './model'
 import {
   CandleChart,
   type CandleItem,
@@ -34,6 +38,7 @@ import {
   type ScrubPoint,
 } from './price-chart'
 import { PriceCard } from './price-row'
+import { SortControl } from './sort-control'
 import { Button, Checkmark, Field, Heading, Link, Notice, Screen, s, useColors } from './ui'
 
 type Point = { date: string; close: number; open?: number; high?: number; low?: number }
@@ -220,20 +225,39 @@ function Daily({
     </View>
   )
 }
-function Instrument({
+export function Instrument({
   symbol,
   section,
   username,
   now,
   back,
-}: {
+  followed,
+  save,
+}: Pick<MarketProps, 'username' | 'now' | 'followed' | 'save'> & {
   symbol: string
   section: Market
-  username: string
-  now: number
   back: () => void
 }) {
   const c = useColors()
+  const [pinState, setPinState] = useState<'idle' | 'saving' | 'failed'>('idle')
+  const saving = pinState === 'saving'
+  const pinLock = useRef(false)
+  const pinned = followed.includes(symbol)
+  const nextPins = nextMarketPins(section, symbol, followed)
+  const ticker = symbol.replace('.TRT', '')
+  async function togglePin() {
+    if (!nextPins || pinLock.current) return
+    pinLock.current = true
+    setPinState('saving')
+    try {
+      await save(nextPins)
+      setPinState('idle')
+    } catch {
+      setPinState('failed')
+    } finally {
+      pinLock.current = false
+    }
+  }
   const [attempt, retry] = useState(0)
   const [scrubLine, setScrubLine] = useState<ScrubPoint | null>(null)
   const [scrubCandle, setScrubCandle] = useState<CandleItem | null>(null)
@@ -254,7 +278,7 @@ function Instrument({
     setEventsLoading(true)
     loadSecurityEvents(apiOrigin(), symbol, controller.signal)
       .then((res) => {
-        if (active) setEvents(res)
+        if (active) setEvents(res.symbol === symbol ? res : null)
       })
       .catch(() => {
         if (active) setEvents(null)
@@ -303,18 +327,65 @@ function Instrument({
     )
   }
   return (
-    <Screen back={back}>
-      <View style={{ gap: 5 }}>
-        <Text style={[s.small, { color: c.muted }]}>
-          {fx ? 'Foreign exchange' : `${symbol.replace('.TRT', '')} · ${section}`}
+    <Screen back={back} backDisabled={saving}>
+      <View style={{ gap: 6 }}>
+        <Text accessibilityRole="header" style={[s.title, { color: c.ink }]}>
+          {title}
         </Text>
-        <Text style={[s.title, { color: c.ink }]}>{title}</Text>
+        <View style={[s.row, { gap: 6, flexWrap: 'wrap' }]}>
+          <Text style={[s.label, { color: c.muted, flexGrow: 1 }]}>
+            {fx ? 'Foreign exchange' : `${ticker} · ${section}`}
+          </Text>
+          <Pressable
+            accessibilityLabel={`Refresh ${ticker}`}
+            accessibilityRole="button"
+            accessibilityState={{ busy: loading, disabled: loading }}
+            disabled={loading}
+            onPress={() => retry((n) => n + 1)}
+            style={{ width: 44, minHeight: 44, justifyContent: 'center', alignItems: 'center' }}
+          >
+            {loading ? (
+              <ActivityIndicator color={c.accent} />
+            ) : (
+              <RefreshCw size={18} color={c.muted} />
+            )}
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`${pinned ? 'Unpin' : 'Pin'} ${ticker}`}
+            accessibilityState={{ selected: pinned, busy: saving, disabled: saving || !nextPins }}
+            disabled={saving || !nextPins}
+            onPress={() => void togglePin()}
+            style={({ pressed }) => [
+              s.row,
+              {
+                paddingHorizontal: 12,
+                gap: 7,
+                minHeight: 44,
+                borderRadius: 13,
+                backgroundColor: pinned ? c.tint : c.panel,
+                opacity: pressed || !nextPins ? 0.65 : 1,
+              },
+            ]}
+          >
+            {saving ? (
+              <ActivityIndicator color={c.accent} />
+            ) : (
+              <Star size={17} color={c.accent} fill={pinned ? c.accent : 'transparent'} />
+            )}
+            <Text style={[s.label, { color: c.accent }]}>{pinned ? 'Pinned' : 'Pin'}</Text>
+          </Pressable>
+        </View>
+        {!nextPins ? (
+          <Text style={[s.small, { color: c.muted }]}>
+            All {maxSymbols} market pins are in use. Unpin a stock or currency pair to make room.
+          </Text>
+        ) : pinState === 'failed' ? (
+          <Notice
+            message={`Couldn’t update your pins. Tap ${pinned ? 'Pinned' : 'Pin'} to retry.`}
+          />
+        ) : null}
       </View>
-      {loading ? (
-        <ActivityIndicator color={c.accent} />
-      ) : (
-        <Link label="Refresh" onPress={() => retry((n) => n + 1)} />
-      )}
       {note ? <Notice message={note} /> : null}
       {details ? (
         <View
@@ -355,14 +426,17 @@ function Instrument({
               <View style={[s.row, { flexWrap: 'wrap', gap: 8 }]}>
                 <ChangeBadge
                   change={heroChange}
-                  stale={!scrubLine && !!quote && marketStale(quote.at, now)}
+                  stale={
+                    !scrubLine &&
+                    (quote ? marketStale(quote.at, now) : !!last && marketStale(last.date, now))
+                  }
                   size="lg"
                 />
                 <Text style={[s.small, { color: c.muted }]}>
                   {scrubLine
                     ? 'vs. period start'
                     : quote
-                      ? `Finnhub · ${new Date(quote.at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}`
+                      ? `Finnhub · ${when(quote.at)}`
                       : last
                         ? `${fx ? 'Daily average' : 'Close'} · ${formatShortDate(last.date)}`
                         : ''}
@@ -393,6 +467,15 @@ function Instrument({
             <Text style={[s.label, { fontSize: 19, color: c.ink }]}>Recent events</Text>
             {events ? <Text style={[s.small, { color: c.muted }]}>{events.source}</Text> : null}
           </View>
+          {!eventsLoading && (!events || events.unavailable) ? (
+            <Notice
+              message={
+                events?.items.length
+                  ? 'Couldn’t update SEC events. Check the filing dates.'
+                  : 'SEC events unavailable. Refresh to retry.'
+              }
+            />
+          ) : null}
           {eventsLoading && !events ? (
             <ActivityIndicator color={c.accent} />
           ) : events && events.items.length > 0 ? (
@@ -428,11 +511,11 @@ function Instrument({
                 </View>
               </Pressable>
             ))
-          ) : (
+          ) : events && !events.unavailable ? (
             <Text style={[s.small, { color: c.muted }]}>
               No recent SEC events in the last 120 days.
             </Text>
-          )}
+          ) : null}
         </View>
       ) : null}
       {section === 'USD' && details ? (
@@ -491,7 +574,7 @@ type MarketProps = {
   showTrend: boolean
 }
 
-function EditMarketPins({
+export function EditMarketPins({
   market,
   followed,
   save,
@@ -499,12 +582,16 @@ function EditMarketPins({
 }: Pick<MarketProps, 'followed' | 'save'> & { market: Market; close: () => void }) {
   const c = useColors()
   const [draft, edit] = useState(followed)
+  const startingPins = useRef(followed)
+  const outdated =
+    followed.length !== startingPins.current.length ||
+    followed.some((symbol, i) => symbol !== startingPins.current[i])
   const [busy, pending] = useState(false)
   const [failed, fail] = useState(false)
   const [query, search] = useState('')
   const items = marketRows(market, query, [])
   async function submit() {
-    if (busy) return
+    if (busy || outdated) return
     pending(true)
     fail(false)
     try {
@@ -520,8 +607,15 @@ function EditMarketPins({
       close={busy ? undefined : close}
       action={
         <>
-          <Button label="Save changes" onPress={() => void submit()} busy={busy} />
-          {failed ? (
+          <Button
+            label="Save changes"
+            onPress={() => void submit()}
+            busy={busy}
+            disabled={outdated}
+          />
+          {outdated && !busy ? (
+            <Notice message="Your market pins changed. Reopen the editor to see the latest list." />
+          ) : failed ? (
             <Notice message="Couldn’t save pins. Check your connection and try again." />
           ) : null}
         </>
@@ -529,7 +623,7 @@ function EditMarketPins({
     >
       <Heading
         title="Edit market pins"
-        note={`${draft.length} of ${maxSymbols} pinned across all markets. Pins appear first in each list.`}
+        note={`${draft.length} of ${maxSymbols} pinned across all markets. Pins appear first in the default order.`}
       />
       <Field
         label={marketNames[market]}
@@ -541,13 +635,13 @@ function EditMarketPins({
       <View>
         {items.map(([symbol, name]) => {
           const selected = draft.includes(symbol)
-          const disabled = busy || (!selected && draft.length >= maxSymbols)
+          const disabled = busy || outdated || (!selected && draft.length >= maxSymbols)
           return (
             <Pressable
               key={symbol}
               accessibilityRole="checkbox"
               accessibilityState={{ checked: selected, disabled }}
-              onPress={() => edit((prev) => toggle(prev, symbol))}
+              onPress={() => edit((prev) => nextMarketPins(market, symbol, prev) ?? prev)}
               disabled={disabled}
               style={[
                 s.row,
@@ -581,6 +675,7 @@ export function Markets({ frame, username, followed, save, attempt, now, showTre
   const [editing, edit] = useState(false)
   const [query, search] = useState('')
   const [onlyPins, filter] = useState(false)
+  const [order, setOrder] = useState<MarketOrder>('default')
   const { data, loading: pending, note } = usePreview(`markets/${market}`, parseList, attempt)
   const overview = useMarketSummary(settings && market === 'USD' && !selected && !editing)
   const prices = data?.market === market ? data.prices : undefined
@@ -590,6 +685,7 @@ export function Markets({ frame, username, followed, save, attempt, now, showTre
   const usd = market === 'USD'
 
   function choose(next: Market, pinned = false) {
+    if (next !== market) setOrder('default')
     pick(next)
     filter(pinned)
     search('')
@@ -603,6 +699,7 @@ export function Markets({ frame, username, followed, save, attempt, now, showTre
         followed={followed}
         back={() => select('')}
         onOpenStock={(symbol) => {
+          if (!Object.hasOwn(catalog.USD, symbol)) return
           pick('USD')
           select(symbol)
         }}
@@ -611,9 +708,15 @@ export function Markets({ frame, username, followed, save, attempt, now, showTre
   if (selected)
     return (
       <Instrument
+        key={selected}
         symbol={selected}
         section={market}
         username={username}
+        followed={followed}
+        save={async (next) => {
+          await save(next)
+          if (!marketRows(market, '', next, true).length) filter(false)
+        }}
         now={now}
         back={() => select('')}
       />
@@ -688,7 +791,15 @@ export function Markets({ frame, username, followed, save, attempt, now, showTre
         {usd ? <MarketSummary {...overview} /> : null}
       </Screen>
     )
-  const items = marketRows(market, query, followed, onlyPins)
+  const items = orderInstruments(
+    marketRows(market, query, followed, onlyPins),
+    order,
+    ([symbol]) => symbol,
+    ([symbol]) => {
+      const q = prices?.get(symbol)
+      return q && !marketStale(q.at, now) ? q.change : null
+    },
+  )
   const missing = items.filter(([symbol]) => !prices?.has(symbol)).length
   const dates = items.flatMap(([symbol]) => prices?.get(symbol)?.at ?? []).sort()
   const oldest = dates[0]
@@ -747,6 +858,7 @@ export function Markets({ frame, username, followed, save, attempt, now, showTre
           {dateLabel ? ` · ${usd ? 'Oldest quote ' : ''}${dateLabel}` : ''}
         </Text>
       </View>
+      <SortControl order={order} onChange={setOrder} />
       {note ? (
         <Notice message={note} />
       ) : !loading && missing ? (

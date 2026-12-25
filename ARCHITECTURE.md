@@ -30,13 +30,21 @@ Fastify's `GET /v1/feed` returns the last 120 days of canonical SEC events (`10-
 
 ## Development market data & charts
 
-The mobile app builds crisp full-fidelity market paths and formatters in `apps/mobile/src/chart.ts` and shares a 1:1 pixel SVG renderer in `apps/mobile/src/price-chart.tsx` for edge-to-edge card sparklines (`PriceCard`), full-width interactive detail line charts, and interactive daily candlesticks (`CandleChart`). Each chart renders its own vertical gradient fade and spaced dotted starting-price baseline; detail charts add hold-and-drag vertical dotted crosshairs, a floating timestamp pill, and live hero header callbacks. See [DESIGN.md](DESIGN.md) for color rules and thresholds.
+The mobile app builds crisp full-fidelity market paths and formatters in `apps/mobile/src/chart.ts` and shares a 1:1 pixel SVG renderer in `apps/mobile/src/price-chart.tsx` for edge-to-edge card sparklines (`PriceCard`), full-width interactive detail line charts, and interactive daily candlesticks (`CandleChart`). Each chart renders its own vertical gradient fade and spaced dotted starting-price baseline; detail charts add hold-and-drag vertical dotted crosshairs, a sample number for crypto or a date for daily history, and live hero header callbacks. See [DESIGN.md](DESIGN.md) for color rules and thresholds.
 
 - `GET /v1/crypto`: CoinGecko Demo fixed batch for 50 assets in USD, cached 5 minutes in process, honoring HTTP 429 `Retry-After`.
 - `GET /v1/news`: merges size- and depth-limited publisher RSS feeds with optional Finnhub crypto news, deduplicating canonical HTTPS URLs without storing article bodies.
 - `GET /v1/markets/:market`: serves fixed USD, CAD, and FX directories. USD rows share the 5-minute Finnhub quote cache and build an in-memory session series of up to 30 observed points seeded by previous close, open, and latest quote (never inventing timestamps for highs/lows). CAD and FX use daily observations (up to 100 Alpha Vantage daily bars / 90 Bank of Canada FX averages).
 - `GET /v1/research/:symbol`: returns daily history (up to 100 stock bars or 90 FX observations), Finnhub US quote, SEC XBRL annual facts linked to the exact filing, and internal Twelve Data consistency verification (suppressing series with >10% same-date discrepancy; no Twelve Data prices leave the API).
 - `GET /v1/market`: disabled-by-default development-only Tiingo SPY proxy and breadth counts restricted to one direct LAN socket IPv4 address (`TIINGO_DEVICE_IP`), never honoring forwarded headers.
+
+## Mobile navigation and research
+
+`crypto-home.tsx` owns the five tabs, drill-down pages and shared crypto and news snapshots. The watchlist requests a market directory only for a selected nonempty stock or FX group. The Home briefing requests the SEC feed for Filings or for Following with US pins. The client filters these responses locally. Search uses the bundled instrument catalogs and loaded headlines. Typing does not send the query to a server.
+
+- **Briefing.** `briefing.ts` matches whole words, multiword names and cashtags in headlines. Ambiguous symbols require a cashtag. Following merges matching stories and unmuted pinned US events in reverse chronological order. Saved stores at most 30 references in save order using account-specific, chunked SecureStore writes. It rechecks publisher and SEC links on load. No article bodies, quotes, threads or revision histories are archived. Detail availability depends on the publisher and the active event window.
+- **Comparisons.** `compare.ts` converts each seven-day sample to a percentage change from that coin’s first price. The chart uses one scale and sample order. The provider omits point timestamps, so equal sample counts do not guarantee simultaneous observations. Missing or stale quotes, insufficient history or unequal lengths prevent the overlay. The separate 24-hour difference subtracts the second reported change from the first in percentage points.
+- **Portfolio.** `holdings.ts` allocates 1,000 tenths of a percent in proportion to integer-cent positions. Largest remainders receive any leftover tenths. Incomplete or zero-cent portfolios have no allocation chart. A device-local preference masks summary balances and quantities. Editing still exposes the selected quantity.
 
 ## Core evidence constraints
 

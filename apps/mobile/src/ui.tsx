@@ -6,12 +6,23 @@ import EyeOff from 'lucide-react-native/icons/eye-off'
 import Moon from 'lucide-react-native/icons/moon'
 import Sun from 'lucide-react-native/icons/sun'
 import X from 'lucide-react-native/icons/x'
-import { createContext, type ReactNode, useContext, useState } from 'react'
+import {
+  type ComponentRef,
+  createContext,
+  type ReactNode,
+  type RefObject,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+} from 'react'
 import {
   ActivityIndicator,
+  BackHandler,
   KeyboardAvoidingView,
   Platform,
   Pressable,
+  RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
@@ -61,6 +72,11 @@ export function Screen({
   children,
   actions,
   back,
+  backDisabled,
+  footer,
+  scrollPosition,
+  onRefresh,
+  refreshing,
   close,
   progress,
   action,
@@ -69,12 +85,32 @@ export function Screen({
   children: ReactNode
   actions?: ReactNode
   back?: () => void
+  backDisabled?: boolean
+  footer?: ReactNode
+  scrollPosition?: RefObject<number>
+  onRefresh?: () => void
+  refreshing?: boolean
   close?: () => void
   progress?: number
   action?: ReactNode
   center?: boolean
 }) {
   const c = useColors()
+  const scroll = useRef<ComponentRef<typeof ScrollView>>(null)
+  const restored = useRef(false)
+  const [pulling, setPulling] = useState(false)
+  useEffect(() => {
+    if (!refreshing) setPulling(false)
+  }, [refreshing])
+  useEffect(() => {
+    const goBack = back ?? close
+    if (Platform.OS !== 'android' || !goBack) return
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (!backDisabled) goBack()
+      return true
+    })
+    return () => subscription.remove()
+  }, [back, backDisabled, close])
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: c.bg }}>
       <KeyboardAvoidingView
@@ -86,6 +122,7 @@ export function Screen({
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Back"
+              disabled={backDisabled}
               hitSlop={8}
               style={[s.icon, { borderColor: c.line }]}
               onPress={back}
@@ -134,6 +171,40 @@ export function Screen({
           )}
         </View>
         <ScrollView
+          ref={scroll}
+          onContentSizeChange={
+            scrollPosition
+              ? () => {
+                  if (restored.current) return
+                  restored.current = true
+                  if (scrollPosition.current > 0)
+                    scroll.current?.scrollTo({ y: scrollPosition.current, animated: false })
+                }
+              : undefined
+          }
+          scrollEventThrottle={48}
+          onScroll={
+            scrollPosition
+              ? (e) => {
+                  scrollPosition.current = Math.max(0, e.nativeEvent.contentOffset.y)
+                }
+              : undefined
+          }
+          refreshControl={
+            onRefresh ? (
+              <RefreshControl
+                refreshing={pulling && !!refreshing}
+                onRefresh={() => {
+                  if (refreshing) return
+                  setPulling(true)
+                  onRefresh()
+                }}
+                tintColor={c.accent}
+                colors={[c.accent]}
+                progressBackgroundColor={c.panel}
+              />
+            ) : undefined
+          }
           keyboardShouldPersistTaps="handled"
           automaticallyAdjustKeyboardInsets={false}
           contentContainerStyle={[
@@ -151,6 +222,7 @@ export function Screen({
         {action ? (
           <View style={[s.frame, { flexGrow: 0, paddingVertical: 12, gap: 10 }]}>{action}</View>
         ) : null}
+        {footer}
       </KeyboardAvoidingView>
     </SafeAreaView>
   )

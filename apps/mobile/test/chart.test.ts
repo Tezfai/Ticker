@@ -4,7 +4,7 @@ import {
   axisDates,
   buildMarketLine,
   crispPath,
-  cryptoTimeLabels,
+  cryptoSampleLabels,
   downsampleSeries,
   formatChartValue,
   formatShortDate,
@@ -95,7 +95,6 @@ test('scrub index mapping, date axis and price formatters are deterministic', ()
     'Dec 10',
   ])
 
-  const labels = cryptoTimeLabels(5, '2026-12-24T12:00:00Z')
-  assert.equal(labels.length, 5)
-  assert.ok(labels.every((l) => l.length > 0))
+  assert.deepEqual(cryptoSampleLabels(1), [])
+  assert.deepEqual(cryptoSampleLabels(2), ['Sample 1 of 2', 'Sample 2 of 2'])
 })

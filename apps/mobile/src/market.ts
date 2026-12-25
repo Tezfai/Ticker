@@ -1,5 +1,5 @@
 import markets from '@ticker/catalog/markets.json'
-import { companies } from './model'
+import { companies, maxSymbols, toggle } from './model'
 
 export const catalog = { USD: Object.fromEntries(companies), CAD: markets.Canada, FX: markets.FX }
 export const sources = { USD: 'Finnhub', CAD: 'Alpha Vantage', FX: 'Bank of Canada' }
@@ -72,6 +72,35 @@ export function marketRows(market: Market, query: string, pins: string[], onlyPi
     items.filter(([key]) => key === symbol),
   )
   return onlyPins ? first : [...first, ...items.filter(([key]) => !pins.includes(key))]
+}
+
+export function nextMarketPins(market: Market, symbol: string, pins: string[]) {
+  if (!Object.hasOwn(catalog[market], symbol)) return null
+  if (!pins.includes(symbol) && pins.length >= maxSymbols) return null
+  return toggle(pins, symbol)
+}
+
+export type MarketOrder = 'default' | 'gainers' | 'losers' | 'symbol'
+
+// Preserve the incoming order for ties, including pins in selection order.
+export function orderInstruments<T>(
+  items: T[],
+  order: MarketOrder,
+  symbol: (item: T) => string,
+  freshChange: (item: T) => number | null | undefined,
+) {
+  if (order === 'default') return items
+  if (order === 'symbol') {
+    return [...items].sort((a, b) => symbol(a).localeCompare(symbol(b), 'en'))
+  }
+  const changes = items.map((item) => ({ item, value: freshChange(item) }))
+  return changes
+    .sort(({ value: a }, { value: b }) => {
+      if (a == null) return b == null ? 0 : 1
+      if (b == null) return -1
+      return order === 'gainers' ? b - a : a - b
+    })
+    .map(({ item }) => item)
 }
 
 export const marketLabels = {

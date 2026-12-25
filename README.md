@@ -29,11 +29,13 @@ Sign in to Expo Go and use the same account for the CLI. From `apps/mobile`, run
 
 ## Key surfaces
 
-- **Home** shows pinned coins as cards and recent crypto headlines. Tap a headline for the publisher or **Discuss** for its member thread.
-- **Coins** searches 50 assets by name or symbol. Tap a card for the full-width interactive 7-day chart (with hold-and-drag scrubbing) and discussion. Pin or unpin there, or manage pins together.
+- **Home** starts with your pinned coins. Tap **Coins** next to Watchlist to switch to USD stocks, CAD stocks or FX. Swipe through price cards or switch to compact rows. Tap **24h movers** to see which coins gained or lost the most. Pull down to refresh.
+- **Briefing** on Home puts crypto news in **Latest** and SEC events in **Filings**. **Following** combines headlines that mention your pinned coins with filings for your pinned US stocks. Headline matching can miss stories. Tap a headline for the publisher or **Discuss** for the thread. Bookmark up to 30 story or filing references in **Saved** on this device.
+- **Search** finds 50 coins, 24 US stocks, six Canadian stocks, three FX pairs and loaded headlines locally. Try `$BTC`, `SHOP` or `USD/CAD`. Open a result to pin it or explore its details.
+- **Coins** and **Markets** offer Default, Gainers, Losers and A–Z ordering. Open a coin to inspect seven days of price samples, read related news or join the discussion. Tap **Compare** and pick another coin to see both percentage changes from their first sample and the difference between their 24-hour moves.
 - **Markets** opens 24 US stocks in USD with search, latest reported price, signed change badge, and card sparklines. Tap a stock to view up to 100 daily closes or **Candles**, recent canonical SEC **Market events**, annual SEC financials, and the stock discussion thread. Use the sliders button beside USD to switch to six Canadian stocks (up to 100 daily closes + SEDAR+ links) or three Bank of Canada FX pairs (up to 90 daily averages), edit up to 15 pins across markets, filter to pinned items, or browse **Market events**.
 - **Market events (F-05)** group original SEC filings (`10-K`, `10-Q`, `8-K`, `DEF 14A`) and `/A` amendments into canonical events with chronological revision timelines, decoded Form 8-K item disclosures, deterministic close-to-close price reactions (from cached daily history), primary SEC document links, and event discussion threads.
-- **Portfolio** tracks manually entered crypto quantities in on-device secure storage (`Expo SecureStore`) scoped to the signed-in account. No cloud backup or broker sync is provided.
+- **Portfolio** values manually entered crypto holdings in USD and shows each coin’s share. If any price is stale or missing, the total and allocation stay hidden. The eye button hides amounts and quantities on the summary. Names and percentages remain visible, and editing shows the quantity. Holdings, this preference and saved reading stay in account-specific Expo SecureStore on this device.
 - **Community (F-06)** supports member discussions across coins, news stories, stocks/FX, and market events with 1-level threaded replies, optional structured position disclosures (`Long`, `Short`, `No position`), reactions, reporting, and member blocking (manageable in Profile).
 
 ## Market sources

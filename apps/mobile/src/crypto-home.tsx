@@ -1,11 +1,17 @@
-import * as WebBrowser from 'expo-web-browser'
-import ArrowUpRight from 'lucide-react-native/icons/arrow-up-right'
-import MessageCircle from 'lucide-react-native/icons/message-circle'
+import ChartCandlestick from 'lucide-react-native/icons/chart-candlestick'
+import ChartPie from 'lucide-react-native/icons/chart-pie'
+import Coins from 'lucide-react-native/icons/coins'
+import CompareIcon from 'lucide-react-native/icons/git-compare-arrows'
+import House from 'lucide-react-native/icons/house'
 import RefreshCw from 'lucide-react-native/icons/refresh-cw'
+import Search from 'lucide-react-native/icons/search'
 import Star from 'lucide-react-native/icons/star'
 import UserRound from 'lucide-react-native/icons/user-round'
-import { type ReactNode, useState } from 'react'
+import { type ReactNode, useRef, useState } from 'react'
 import { ActivityIndicator, Pressable, Text, useWindowDimensions, View } from 'react-native'
+import { type Channel, type Entry, isStory, mentions, needsFilings } from './briefing'
+import { Briefing, StoryDetail, useReadingList } from './briefing-ui'
+import { Compare } from './compare-ui'
 import {
   type Asset,
   assets,
@@ -17,12 +23,19 @@ import {
   when,
 } from './crypto'
 import { Attribution, Detail, usePreview, useRefresh } from './crypto-ui'
+import { Discovery } from './discovery-ui'
 import { Discussion } from './discussion'
+import { EventDetail } from './event-ui'
+import type { Filing } from './feed'
+import { useFilings } from './home-ui'
+import { type Market, type MarketOrder, marketRows, orderInstruments, parseList } from './market'
 import { parseNews, type Story } from './news'
 import { Portfolio } from './portfolio-ui'
 import { PriceCard } from './price-row'
-import { Markets } from './research-ui'
-import { Button, Field, Link, Notice, Screen, s, useColors } from './ui'
+import { EditMarketPins, Instrument, Markets } from './research-ui'
+import { SortControl } from './sort-control'
+import { Field, Link, Notice, Screen, s, useColors } from './ui'
+import { type Shelf, Watchlist } from './watchlist-ui'
 
 const heading = { fontSize: 21, letterSpacing: -0.45, fontWeight: '600' } as const
 type Props = {
@@ -35,60 +48,55 @@ type Props = {
   onPins: (pins: string[], field?: 'coin_ids' | 'symbols') => Promise<void>
 }
 
-function NewsCard({
-  story,
-  open,
-  lead = false,
-}: {
-  story: Story
-  open: () => void
-  lead?: boolean
-}) {
+const tabs = { Home: House, Coins, Search, Markets: ChartCandlestick, Portfolio: ChartPie }
+type Tab = keyof typeof tabs
+type Page =
+  | { kind: 'coin' | 'compare'; id: Asset }
+  | { kind: 'market'; section: Market; symbol: string }
+  | { kind: 'story'; story: Story }
+  | { kind: 'event'; filing: Filing }
+  | { kind: 'edit'; section: Market }
+
+function Navigation({ current, go }: { current: Tab; go: (tab: Tab) => void }) {
   const c = useColors()
-  const [error, fail] = useState(false)
   return (
-    <View
-      style={
-        lead
-          ? { backgroundColor: c.panel, padding: 17, borderRadius: 16, gap: 10 }
-          : { borderTopWidth: 1, borderColor: c.line, paddingTop: 15, gap: 8 }
-      }
-    >
-      <Text style={[s.small, { color: c.muted }]}>
-        <Text style={{ color: c.ink, fontWeight: '600' }}>{story.source}</Text> ·{' '}
-        {when(story.publishedAt)}
-      </Text>
-      <Pressable
-        accessibilityRole="link"
-        accessibilityHint="Read the original story"
-        onPress={() => void WebBrowser.openBrowserAsync(story.url).catch(() => fail(true))}
-        style={[s.row, { alignItems: 'flex-start' }]}
+    <View style={{ borderTopWidth: 1, borderColor: c.line, backgroundColor: c.bg }}>
+      <View
+        style={[
+          s.row,
+          { alignSelf: 'center', width: '100%', maxWidth: 520, gap: 0, paddingVertical: 4 },
+        ]}
       >
-        <Text
-          style={{
-            flex: 1,
-            fontWeight: '600',
-            fontSize: lead ? 21 : 17,
-            lineHeight: lead ? 27 : 23,
-            color: c.ink,
-            letterSpacing: -0.35,
-          }}
-        >
-          {story.title}
-        </Text>
-        <ArrowUpRight size={17} color={c.muted} />
-      </Pressable>
-      {error ? (
-        <Text style={[s.small, { color: c.danger }]}>Couldn’t open the publisher.</Text>
-      ) : null}
-      <Pressable
-        accessibilityRole="button"
-        onPress={open}
-        style={[s.row, { minHeight: 44, gap: 7 }]}
-      >
-        <MessageCircle size={17} color={c.accent} />
-        <Text style={[s.label, { color: c.accent }]}>Discuss</Text>
-      </Pressable>
+        {(Object.keys(tabs) as Tab[]).map((tab) => {
+          const Icon = tabs[tab]
+          const active = current === tab
+          const color = active ? c.accent : c.muted
+          return (
+            <Pressable
+              key={tab}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: active }}
+              onPress={() => go(tab)}
+              style={({ pressed }) => ({
+                flex: 1,
+                minHeight: 57,
+                justifyContent: 'center',
+                alignItems: 'center',
+                gap: 5,
+                opacity: pressed ? 0.65 : 1,
+              })}
+            >
+              <Icon size={21} strokeWidth={active ? 2.3 : 1.8} color={color} />
+              <Text
+                maxFontSizeMultiplier={1.23}
+                style={{ color, fontWeight: active ? '700' : '500', fontSize: 11.5 }}
+              >
+                {tab}
+              </Text>
+            </Pressable>
+          )
+        })}
+      </View>
     </View>
   )
 }
@@ -100,86 +108,188 @@ export function Home({ userId, username, pins, followed, onProfile, manage, onPi
   const { attempt, now, refresh } = useRefresh()
   const crypto = usePreview('crypto', parsePrices, attempt)
   const news = usePreview('news', parseNews, attempt)
-  const [tab, setTab] = useState<'Home' | 'Coins' | 'Markets' | 'Portfolio'>('Home')
+  const [tab, setTab] = useState<Tab>('Home')
+  const scrollPosition = useRef(0)
+  function switchTab(next: Tab) {
+    if (next === tab) return
+    scrollPosition.current = 0
+    setTab(next)
+  }
+  const [pages, navigate] = useState<Page[]>([])
   const [query, search] = useState('')
-  const [asset, select] = useState<Asset>()
-  const [story, read] = useState<Story>()
+  const [term, find] = useState('')
+  const [side, setSide] = useState<'Gainers' | 'Losers'>()
+  const [order, sort] = useState<MarketOrder>('default')
+  const [shelf, chooseShelf] = useState<Shelf>('Coins')
+  const [compact, setCompact] = useState(false)
+  const [channel, setChannel] = useState<Channel>('Latest')
   const [shown, show] = useState(10)
   const [busy, setBusy] = useState(false)
   const [error, warn] = useState('')
-  const rows = crypto.data ?? []
-  const prices = new Map(rows.map((q) => [q.id, q]))
+  const library = useReadingList(userId)
+  const filings = useFilings(attempt, tab === 'Home' && needsFilings(channel, followed))
+  const wantsQuotes =
+    tab === 'Home' && shelf !== 'Coins' && marketRows(shelf, '', followed, true).length > 0
+  const quotes = usePreview(`markets/${shelf}`, parseList, attempt, wantsQuotes)
+  const prices = new Map((crypto.data ?? []).map((q) => [q.id, q]))
   const pinned = Array.from(new Set(pins.filter((id): id is Asset => Object.hasOwn(assets, id))))
-  const selected = asset ? prices.get(asset) : undefined
-  const active = asset && pinned.includes(asset)
-  const list = tab === 'Coins' ? coinSearch(query) : pinned
-  async function pin() {
-    if (!asset || busy) return
+  const page = pages.at(-1)
+  function push(next: Page) {
+    warn('')
+    navigate((prev) => [...prev, next])
+  }
+  function back() {
+    warn('')
+    navigate((prev) => prev.slice(0, -1))
+  }
+  const openCoin = (id: Asset) => push({ kind: 'coin', id })
+  const openMarket = (section: Market, symbol: string) => push({ kind: 'market', section, symbol })
+  const openStory = (story: Story) => push({ kind: 'story', story })
+  const openItem = (item: Entry) =>
+    isStory(item) ? openStory(item) : push({ kind: 'event', filing: item })
+  const save = (next: string[]) => onPins(next, 'symbols')
+  async function pin(asset: Asset) {
+    if (busy) return
     setBusy(true)
     warn('')
     try {
-      await onPins(active ? pinned.filter((id) => id !== asset) : [...pinned, asset])
+      await onPins(
+        pinned.includes(asset) ? pinned.filter((id) => id !== asset) : [...pinned, asset],
+      )
     } catch {
       warn('Couldn’t save pins. Try again.')
     } finally {
       setBusy(false)
     }
   }
-  if (asset)
+  if (page?.kind === 'market')
     return (
-      <Screen
-        key={asset}
-        back={() => {
-          select(undefined)
-          warn('')
-        }}
-      >
-        <View style={[s.row, { justifyContent: 'space-between' }]}>
+      <Instrument
+        key={page.symbol}
+        section={page.section}
+        symbol={page.symbol}
+        username={username}
+        now={now}
+        followed={followed}
+        save={save}
+        back={back}
+      />
+    )
+  if (page?.kind === 'edit')
+    return <EditMarketPins market={page.section} followed={followed} save={save} close={back} />
+  if (page?.kind === 'event')
+    return (
+      <EventDetail
+        key={page.filing.id}
+        eventId={page.filing.id}
+        username={username}
+        initial={page.filing}
+        back={back}
+        onSelectEvent={(filing) =>
+          navigate((prev) => [...prev.slice(0, -1), { kind: 'event', filing }])
+        }
+        onOpenStock={(symbol) => openMarket('USD', symbol)}
+      />
+    )
+  if (page?.kind === 'story')
+    return (
+      <StoryDetail
+        key={page.story.id}
+        story={page.story}
+        library={library}
+        back={back}
+        username={username}
+      />
+    )
+  if (page?.kind === 'compare')
+    return (
+      <Compare
+        key={page.id}
+        initial={page.id}
+        prices={prices}
+        now={now}
+        back={back}
+        open={(id) => navigate((prev) => [...prev.slice(0, -2), { kind: 'coin', id }])}
+      />
+    )
+  if (page?.kind === 'coin') {
+    const asset = page.id
+    const selected = prices.get(asset)
+    const active = pinned.includes(asset)
+    const related = news.data?.items
+      .filter((story) => mentions(story.title).includes(asset))
+      .slice(0, 2)
+    return (
+      <Screen key={asset} back={back} backDisabled={busy}>
+        <View style={[s.row, { justifyContent: 'space-between', flexWrap: 'wrap' }]}>
           <Text style={[s.title, { color: c.ink }]}>{assets[asset].symbol}</Text>
-          <Pressable
-            style={[s.row, { minHeight: 44 }]}
-            accessibilityRole="button"
-            accessibilityState={{ selected: !!active }}
-            onPress={() => void pin()}
-            disabled={busy}
-          >
-            <Star size={19} color={c.accent} fill={active ? c.accent : 'transparent'} />
-            <Text style={[s.label, { color: c.accent }]}>{active ? 'Pinned' : 'Pin'}</Text>
-          </Pressable>
+          <View style={[s.row, { gap: 16, flexWrap: 'wrap' }]}>
+            <Pressable
+              accessibilityRole="button"
+              disabled={busy}
+              onPress={() => push({ kind: 'compare', id: asset })}
+              style={[s.row, { minHeight: 44, gap: 5 }]}
+            >
+              <CompareIcon color={c.accent} size={18} />
+              <Text style={[s.label, { color: c.accent }]}>Compare</Text>
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityState={{ selected: active }}
+              onPress={() => void pin(asset)}
+              disabled={busy}
+              style={[s.row, { minHeight: 44, gap: 5 }]}
+            >
+              <Star size={18} color={c.accent} fill={active ? c.accent : 'transparent'} />
+              <Text style={[s.label, { color: c.accent }]}>
+                {busy ? 'Saving…' : active ? 'Pinned' : 'Pin'}
+              </Text>
+            </Pressable>
+          </View>
         </View>
         {error ? <Notice message={error} /> : null}
         {selected ? (
           <Detail quote={selected} now={now} />
+        ) : crypto.loading ? (
+          <ActivityIndicator color={c.accent} />
         ) : (
           <Text style={[s.body, { color: c.muted }]}>{assets[asset].name} · Price unavailable</Text>
         )}
         {crypto.note ? <Notice message={crypto.note} /> : null}
         <Attribution />
+        {related?.length ? (
+          <View style={{ gap: 4 }}>
+            <Text accessibilityRole="header" style={[heading, { color: c.ink }]}>
+              In the news
+            </Text>
+            {related.map((item) => (
+              <Pressable
+                key={item.id}
+                onPress={() => openStory(item)}
+                disabled={busy}
+                accessibilityRole="button"
+                accessibilityHint="Open story and discussion"
+                style={{ gap: 4, paddingVertical: 9 }}
+              >
+                <Text style={[s.small, { color: c.muted }]}>
+                  {item.source} · {when(item.publishedAt)}
+                </Text>
+                <Text style={[s.label, { color: c.ink, lineHeight: 21 }]}>{item.title}</Text>
+              </Pressable>
+            ))}
+          </View>
+        ) : null}
         <Discussion key={asset} topic={`coin:${asset}`} username={username} />
       </Screen>
     )
-  if (story)
-    return (
-      <Screen key={story.id} back={() => read(undefined)}>
-        <Text style={[s.small, { color: c.muted }]}>
-          {story.source} · {when(story.publishedAt)}
-        </Text>
-        <Text style={[heading, { color: c.ink, lineHeight: 27 }]}>{story.title}</Text>
-        <Link
-          label={`Read on ${story.source} ↗`}
-          onPress={() =>
-            void WebBrowser.openBrowserAsync(story.url).catch(() =>
-              warn('Couldn’t open the publisher.'),
-            )
-          }
-        />
-        {error ? <Notice message={error} /> : null}
-        <Discussion key={story.id} topic={`news:${story.id}`} username={username} />
-      </Screen>
-    )
+  }
   const frame = (body: ReactNode, loading: boolean) => (
     <Screen
       key={tab}
+      footer={<Navigation current={tab} go={switchTab} />}
+      scrollPosition={tab === 'Portfolio' ? undefined : scrollPosition}
+      onRefresh={refresh}
+      refreshing={loading}
       actions={
         <>
           <Pressable
@@ -207,28 +317,6 @@ export function Home({ userId, username, pins, followed, onProfile, manage, onPi
         </>
       }
     >
-      <View style={[s.row, { justifyContent: 'space-between', flexWrap: 'wrap', gap: 5 }]}>
-        {(['Home', 'Coins', 'Markets', 'Portfolio'] as const).map((page) => (
-          <Pressable
-            accessibilityRole="tab"
-            accessibilityState={{ selected: page === tab }}
-            key={page}
-            onPress={() => setTab(page)}
-            style={{
-              minHeight: 44,
-              justifyContent: 'center',
-              borderBottomWidth: 2,
-              borderColor: page === tab ? c.accent : 'transparent',
-            }}
-          >
-            <Text
-              style={{ color: page === tab ? c.ink : c.muted, fontWeight: '600', fontSize: 16 }}
-            >
-              {page}
-            </Text>
-          </Pressable>
-        ))}
-      </View>
       {body}
     </Screen>
   )
@@ -238,116 +326,143 @@ export function Home({ userId, username, pins, followed, onProfile, manage, onPi
         frame={frame}
         username={username}
         followed={followed}
-        save={(pins) => onPins(pins, 'symbols')}
+        save={save}
         attempt={attempt}
         now={now}
         showTrend={showTrend}
       />
     )
+  if (tab === 'Portfolio')
+    return frame(
+      <Portfolio userId={userId} prices={prices} pins={pinned} now={now} />,
+      crypto.loading,
+    )
+  if (tab === 'Search')
+    return (
+      <Discovery
+        prices={prices}
+        now={now}
+        pins={pinned}
+        followed={followed}
+        stories={news.data?.items ?? []}
+        openCoin={openCoin}
+        openMarket={openMarket}
+        openStory={openStory}
+        frame={frame}
+        loading={crypto.loading || news.loading}
+        query={term}
+        onQueryChange={find}
+        side={side}
+        onSideChange={setSide}
+      />
+    )
+  if (tab === 'Home')
+    return frame(
+      <>
+        <Watchlist
+          shelf={shelf}
+          choose={chooseShelf}
+          compact={compact}
+          toggle={() => setCompact(!compact)}
+          manage={() => (shelf === 'Coins' ? manage() : push({ kind: 'edit', section: shelf }))}
+          pins={pinned}
+          followed={followed}
+          prices={prices}
+          quotes={quotes.data}
+          now={now}
+          note={shelf === 'Coins' ? crypto.note : quotes.note}
+          loading={shelf === 'Coins' ? crypto.loading : quotes.loading}
+          openCoin={openCoin}
+          openMarket={openMarket}
+          explore={() => {
+            find('')
+            setSide(undefined)
+            switchTab('Search')
+          }}
+        />
+        <Briefing
+          channel={channel}
+          choose={(next) => {
+            setChannel(next)
+            show(10)
+          }}
+          shown={shown}
+          more={() => show((n) => n + 10)}
+          news={news}
+          filings={filings}
+          pins={pinned}
+          followed={followed}
+          library={library}
+          open={openItem}
+          retry={refresh}
+        />
+      </>,
+      crypto.loading || news.loading || quotes.loading || filings.loading,
+    )
+  const list = orderInstruments(
+    coinSearch(query),
+    order,
+    (id) => assets[id].symbol,
+    (id) => {
+      const q = prices.get(id)
+      return q && !stalePrice(q, now) ? q.change24h : null
+    },
+  )
   const oldest = oldestQuoteAt(list, prices)
   return frame(
-    tab === 'Portfolio' ? (
-      <Portfolio userId={userId} prices={prices} now={now} />
-    ) : (
-      <>
-        {tab === 'Coins' ? (
-          <Field
-            label="Explore coins"
-            placeholder="Search by name or symbol"
-            value={query}
-            onChangeText={search}
-            clearButtonMode="while-editing"
-          />
-        ) : null}
-        <View style={{ gap: 6 }}>
-          <View style={[s.row, { justifyContent: 'space-between', flexWrap: 'wrap' }]}>
-            <Text accessibilityRole="header" style={[heading, { color: c.ink }]}>
-              {tab === 'Home' ? 'Pinned coins' : `${list.length} coins`}
-            </Text>
-            <Link label="Manage pins" onPress={manage} />
-          </View>
-          <Text style={[s.small, { color: c.muted }]}>
-            USD{showTrend ? ' · 7d chart' : ''} · 24h change
-            {oldest ? `  ·  ${when(oldest)}` : ''}
+    <>
+      <Field
+        label="Explore coins"
+        placeholder="Search by name or symbol"
+        value={query}
+        onChangeText={search}
+        clearButtonMode="while-editing"
+      />
+      <View style={{ gap: 6 }}>
+        <View style={[s.row, { justifyContent: 'space-between', flexWrap: 'wrap' }]}>
+          <Text accessibilityRole="header" style={[heading, { color: c.ink }]}>
+            {list.length} {list.length === 1 ? 'coin' : 'coins'}
           </Text>
+          <Link label="Manage pins" onPress={manage} />
         </View>
-        <View
-          style={{
-            flexDirection: 'row',
-            flexWrap: 'wrap',
-            justifyContent: 'space-between',
-            rowGap: 10,
-          }}
-        >
-          {list.length ? (
-            list.map((id) => {
-              const q = prices.get(id)
-              return (
-                <PriceCard
-                  key={id}
-                  symbol={assets[id].symbol}
-                  name={assets[id].name}
-                  hint="Opens chart and discussion"
-                  price={q && priceText(q.price)}
-                  change={q?.change24h}
-                  stale={q && stalePrice(q, now)}
-                  trend={q?.week}
-                  loading={crypto.loading}
-                  showTrend={showTrend}
-                  open={() => {
-                    warn('')
-                    select(id)
-                  }}
-                />
-              )
-            })
-          ) : (
-            <Text style={[s.body, { color: c.muted }]}>
-              {tab === 'Coins'
-                ? 'No coins match your search.'
-                : 'Pin a coin to see its price here.'}
-            </Text>
-          )}
-        </View>
-        {crypto.note ? <Notice message={crypto.note} /> : null}
-        <Attribution />
-        {tab === 'Home' ? (
-          <>
-            <View style={{ gap: 5 }}>
-              <Text accessibilityRole="header" style={[heading, { color: c.ink }]}>
-                Crypto news
-              </Text>
-              {news.data ? (
-                <Text style={[s.small, { color: c.muted }]}>
-                  {news.data.viaFinnhub ? 'Finnhub & RSS' : 'Latest stories'} · Checked{' '}
-                  {when(news.data.checkedAt)}
-                </Text>
-              ) : null}
-            </View>
-            {news.note || news.data?.partial ? (
-              <Notice
-                message={news.note || 'Some publishers couldn’t update. Check story dates.'}
-              />
-            ) : null}
-            {!news.data && news.loading ? <ActivityIndicator color={c.accent} /> : null}
-            {news.data?.items.slice(0, shown).map((item, i) => (
-              <NewsCard
-                key={item.id}
-                story={item}
-                lead={i === 0}
-                open={() => {
-                  warn('')
-                  read(item)
-                }}
-              />
-            ))}
-            {(news.data?.items.length ?? 0) > shown ? (
-              <Button secondary label="More headlines" onPress={() => show((n) => n + 10)} />
-            ) : null}
-          </>
+        <Text style={[s.small, { color: c.muted }]}>
+          USD{showTrend ? ' · 7d chart' : ''} · 24h change{oldest ? ` · ${when(oldest)}` : ''}
+        </Text>
+      </View>
+      <SortControl order={order} onChange={sort} />
+      {crypto.note ? <Notice message={crypto.note} /> : null}
+      <View
+        style={{
+          flexDirection: 'row',
+          flexWrap: 'wrap',
+          justifyContent: 'space-between',
+          rowGap: 10,
+        }}
+      >
+        {list.map((id) => {
+          const q = prices.get(id)
+          return (
+            <PriceCard
+              key={id}
+              {...assets[id]}
+              pinned={pinned.includes(id)}
+              hint="Opens chart and discussion"
+              price={q && priceText(q.price)}
+              change={q?.change24h}
+              stale={q && stalePrice(q, now)}
+              trend={q?.week}
+              loading={crypto.loading}
+              showTrend={showTrend}
+              open={() => openCoin(id)}
+            />
+          )
+        })}
+        {!list.length ? (
+          <Text style={[s.body, { color: c.muted }]}>No coins match your search.</Text>
         ) : null}
-      </>
-    ),
-    crypto.loading || news.loading,
+      </View>
+      <Attribution />
+    </>,
+    crypto.loading,
   )
 }

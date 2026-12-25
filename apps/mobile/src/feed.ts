@@ -1,3 +1,5 @@
+import { catalog } from './market'
+
 export type FilingRevision = {
   id: string
   form: string
@@ -65,16 +67,22 @@ export type Ranked = Filing & { score: number; reasons: string[] }
 const secUrl = (url: unknown): url is string =>
   typeof url === 'string' && url.startsWith('https://www.sec.gov/Archives/')
 
-function sanitizeFiling(raw: unknown): Filing | null {
+export function sanitizeFiling(raw: unknown): Filing | null {
   const f = raw as Filing
   if (
     !f ||
     typeof f.id !== 'string' ||
+    !/^\d{10}-\d\d-\d{6}$/.test(f.id) ||
     typeof f.symbol !== 'string' ||
+    !Object.hasOwn(catalog.USD, f.symbol) ||
+    !Number.isFinite(f.importance) ||
     typeof f.company !== 'string' ||
     typeof f.form !== 'string' ||
     typeof f.title !== 'string' ||
     typeof f.filedAt !== 'string' ||
+    !Number.isFinite(Date.parse(f.filedAt)) ||
+    (f.reportDate != null && typeof f.reportDate !== 'string') ||
+    (f.amended !== undefined && typeof f.amended !== 'boolean') ||
     !secUrl(f.url)
   )
     return null

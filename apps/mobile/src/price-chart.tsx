@@ -186,7 +186,7 @@ export function PriceChart({
       >
         <Svg width={frame.width} height={height} viewBox={`0 0 ${frame.width} ${height}`}>
           <Defs>
-            <LinearGradient id={id} x1="0" y1="0" x2="0" y2="1">
+            <LinearGradient id={id} x1="0%" y1="0%" x2="0%" y2="100%">
               <Stop offset="0%" stopColor={color} stopOpacity={c.light ? 0.24 : 0.38} />
               <Stop offset="55%" stopColor={color} stopOpacity={c.light ? 0.08 : 0.14} />
               <Stop offset="100%" stopColor={color} stopOpacity={0} />
@@ -244,7 +244,7 @@ export function PriceChart({
             viewBox={`0 0 ${frame.width} ${DETAIL_HEIGHT}`}
           >
             <Defs>
-              <LinearGradient id={id} x1="0" y1="0" x2="0" y2="1">
+              <LinearGradient id={id} x1="0%" y1="0%" x2="0%" y2="100%">
                 <Stop offset="0%" stopColor={color} stopOpacity={c.light ? 0.24 : 0.38} />
                 <Stop offset="55%" stopColor={color} stopOpacity={c.light ? 0.08 : 0.14} />
                 <Stop offset="100%" stopColor={color} stopOpacity={c.light ? 0 : 0.01} />

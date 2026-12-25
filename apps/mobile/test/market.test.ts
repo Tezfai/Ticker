@@ -1,6 +1,16 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { dailyChange, marketRows, parseList, parseSummary } from '../src/market'
+import {
+  dailyChange,
+  type MarketOrder,
+  marketRows,
+  marketStale,
+  nextMarketPins,
+  orderInstruments,
+  parseList,
+  parseSummary,
+} from '../src/market'
+import { maxSymbols } from '../src/model'
 
 const now = Date.parse('2026-12-23T17:00:00Z')
 test('daily charts use the last two observations and mute a week-old series', () => {
@@ -38,6 +48,42 @@ test('markets keep private pins in selection order within their own directory', 
   assert.equal(marketRows('FX', '', saved).length, 3)
   assert.deepEqual(marketRows('USD', 'nvidia', [], true), [])
   assert.deepEqual(marketRows('USD', 'missing', saved), [])
+})
+
+test('quick pins append across markets, unpin at the limit and reject foreign symbols', () => {
+  const pins = ['USDCAD', 'AAPL']
+  const updated = nextMarketPins('CAD', 'SHOP.TRT', pins)
+  assert.deepEqual(updated, ['USDCAD', 'AAPL', 'SHOP.TRT'])
+  assert.deepEqual(pins, ['USDCAD', 'AAPL'])
+  assert.equal(nextMarketPins('USD', 'SHOP.TRT', pins), null)
+  assert.equal(nextMarketPins('FX', 'constructor', pins), null)
+  const symbols = marketRows('USD', '', []).map(([symbol]) => symbol)
+  const full = ['USDCAD', 'SHOP.TRT', ...symbols.slice(0, maxSymbols - 2)]
+  assert.equal(nextMarketPins('FX', 'EURCAD', full), null)
+  assert.deepEqual(nextMarketPins('FX', 'USDCAD', full), full.slice(1))
+})
+
+test('sorting keeps zero and unrounded moves, placing stale and missing changes last in both directions', () => {
+  const rows = [
+    { symbol: 'Z', change: 5, at: new Date(now - 7 * 86400000).toISOString() },
+    { symbol: 'Y', change: null, at: listed.at },
+    { symbol: 'A', change: 0, at: listed.at },
+    { symbol: 'B', change: undefined, at: listed.at },
+    { symbol: 'F', change: 0.001, at: listed.at },
+    { symbol: 'D', change: 0.001, at: listed.at },
+    { symbol: 'E', change: -0.002, at: listed.at },
+  ]
+  const symbols = (order: MarketOrder) =>
+    orderInstruments(
+      rows,
+      order,
+      (row) => row.symbol,
+      (row) => (marketStale(row.at, now) ? null : row.change),
+    ).map((row) => row.symbol)
+  assert.deepEqual(symbols('gainers'), ['F', 'D', 'A', 'E', 'Z', 'Y', 'B'])
+  assert.deepEqual(symbols('losers'), ['E', 'A', 'F', 'D', 'Z', 'Y', 'B'])
+  assert.deepEqual(symbols('symbol'), ['A', 'B', 'D', 'E', 'F', 'Y', 'Z'])
+  assert.deepEqual(symbols('default'), ['Z', 'Y', 'A', 'B', 'F', 'D', 'E'])
 })
 
 test('stock price rows reject mixed feeds, malformed prices and incorrect trends', () => {

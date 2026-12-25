@@ -4,6 +4,7 @@ import { ChangeBadge, PriceChart } from './price-chart'
 import { s, useColors } from './ui'
 
 type Row = {
+  cardWidth?: number
   symbol: string
   name: string
   price?: string
@@ -18,6 +19,7 @@ type Row = {
 }
 
 export function PriceCard({
+  cardWidth,
   symbol,
   name,
   price,
@@ -40,7 +42,7 @@ export function PriceCard({
       accessibilityHint={hint}
       onPress={open}
       style={({ pressed }) => ({
-        width: twoCol ? '48.4%' : '100%',
+        width: cardWidth ?? (twoCol ? '48.4%' : '100%'),
         backgroundColor: c.panel,
         borderColor: c.line,
         borderWidth: 1,
@@ -89,7 +91,7 @@ export function PriceCard({
               style={{
                 fontSize: 14.5,
                 fontWeight: '500',
-                color: stale || !price ? c.muted : c.muted,
+                color: c.muted,
                 fontVariant: ['tabular-nums'],
                 marginTop: 1,
               }}
