@@ -1,0 +1,24 @@
+{
+  "expo": {
+    "name": "Ticker",
+    "owner": "tezfais-team",
+    "slug": "ticker",
+    "extra": { "eas": { "projectId": "14ffaf82-6b1c-4d44-9cc7-9e109588669a" } },
+    "version": "0.0.1",
+    "scheme": "ticker",
+    "plugins": [
+      "expo-router",
+      "expo-secure-store",
+      [
+        "expo-image-picker",
+        {
+          "cameraPermission": false,
+          "microphonePermission": false,
+          "photosPermission": "Choose a profile picture for Ticker."
+        }
+      ]
+    ],
+    "platforms": ["ios", "android"],
+    "userInterfaceStyle": "automatic"
+  }
+}

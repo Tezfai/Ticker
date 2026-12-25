@@ -1,0 +1,15 @@
+{
+  "Canada": {
+    "SHOP.TRT": "Shopify",
+    "RY.TRT": "Royal Bank of Canada",
+    "TD.TRT": "Toronto-Dominion Bank",
+    "ENB.TRT": "Enbridge",
+    "CNQ.TRT": "Canadian Natural Resources",
+    "CNR.TRT": "Canadian National Railway"
+  },
+  "FX": {
+    "USDCAD": "USD / CAD",
+    "EURCAD": "EUR / CAD",
+    "GBPCAD": "GBP / CAD"
+  }
+}

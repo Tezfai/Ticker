@@ -1,0 +1,211 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { createApi } from '../src/app.js'
+import { parseFinnhub } from '../src/news.js'
+import { annualFacts, createResearch, dailyBars, instruments } from '../src/research.js'
+
+const daily = {
+  'Meta Data': { '2. Symbol': 'AAPL' },
+  'Time Series (Daily)': {
+    '2026-11-27': { '1. open': '102', '2. high': '111', '3. low': '99', '4. close': '103' },
+    '2026-11-26': { '1. open': '100', '2. high': '99', '3. low': '50', '4. close': '90' },
+  },
+}
+const base = {
+  val: 20,
+  form: '10-K',
+  filed: '2026-10-28',
+  end: '2026-09-30',
+  accn: '0000320193-26-000111',
+}
+
+test('SEC facts match issuer, fiscal period and accession and exclude quarterly flow values', () => {
+  const input = {
+    cik: 320193,
+    facts: {
+      'us-gaap': {
+        Assets: { units: { USD: [base] } },
+        Liabilities: {
+          units: { USD: [{ ...base, filed: '2026-10-26', accn: '0000320193-26-000110' }] },
+        },
+        NetIncomeLoss: {
+          units: {
+            USD: [
+              { ...base, start: '2026-07-01' },
+              { ...base, val: -30, start: '2025-10-01' },
+            ],
+          },
+        },
+      },
+    },
+  }
+  const report = annualFacts(input, 320193)
+  assert.deepEqual(report?.rows, [
+    { label: 'Assets', value: 20 },
+    { label: 'Net income', value: -30 },
+  ])
+  assert.ok(report?.url.startsWith('https://www.sec.gov/Archives/edgar/data/320193/'))
+  assert.throws(() => annualFacts(input, 123))
+})
+
+test('daily bars reject impossible candles and symbol swaps', () => {
+  assert.deepEqual(dailyBars(daily, 'AAPL'), [
+    { date: '2026-11-27', open: 102, high: 111, low: 99, close: 103 },
+  ])
+  assert.throws(() => dailyBars(daily, 'SHOP.TRT'))
+  assert.equal(new Set(instruments).size, 33)
+})
+
+test('research checks prices internally, keeps vendor secrets private and shares cached reads', async (t) => {
+  let calls = 0
+  const read = createResearch(
+    { alpha: 'secret-fixture', finn: 'secret-fixture', twelve: 'secret-fixture' },
+    async (url, init) => {
+      calls++
+      const host = new URL(String(url)).hostname
+      if (host === 'www.alphavantage.co') return Response.json(daily)
+      if (host === 'api.twelvedata.com') {
+        assert.equal(new Headers(init?.headers).get('Authorization'), 'apikey secret-fixture')
+        return Response.json({
+          meta: { symbol: 'AAPL' },
+          values: [{ datetime: '2026-11-27', close: 999 }],
+        })
+      }
+      throw new Error('secret-fixture')
+    },
+  )
+  const api = createApi(undefined, undefined, undefined, undefined, read)
+  t.after(() => api.close())
+  const [a, b] = await Promise.all([
+    api.inject('/v1/research/AAPL'),
+    api.inject('/v1/research/AAPL'),
+  ])
+  assert.equal(calls, 3)
+  assert.equal(a.statusCode, 200)
+  assert.equal(a.body, b.body)
+  assert.deepEqual(a.json().history, [])
+  assert.equal(a.json().disputed, true)
+  assert.doesNotMatch(a.body, /secret-fixture|999/)
+  assert.equal((await api.inject('/v1/research/UNKNOWN')).statusCode, 404)
+})
+test('FX can use daily Bank of Canada observations without a vendor key', async () => {
+  const read = createResearch({}, async () =>
+    Response.json({ observations: [{ d: '2026-11-27', FXUSDCAD: { v: '1.42' } }] }),
+  )
+  assert.deepEqual((await read('USDCAD')).history, [{ date: '2026-11-27', close: 1.42 }])
+})
+
+test('the USD list only reads quotes, deduplicates tabs and shares cached data with detail', async (t) => {
+  const calls: string[] = []
+  const now = Date.parse('2026-11-27T18:00:00Z')
+  const research = createResearch(
+    { finn: 'fixture-key' },
+    async (url, options) => {
+      const target = new URL(String(url))
+      if (target.hostname !== 'finnhub.io' || target.pathname !== '/api/v1/quote') throw new Error()
+      assert.equal(new Headers(options?.headers).get('X-Finnhub-Token'), 'fixture-key')
+      const symbol = target.searchParams.get('symbol') ?? ''
+      calls.push(symbol)
+      if (symbol === 'MSFT') throw new Error('fixture-key')
+      return Response.json({
+        c: 101,
+        pc: 100,
+        o: symbol === 'NVDA' ? 0 : 99,
+        l: 98,
+        h: symbol === 'NVDA' ? 100 : 105,
+        dp: 1,
+        t: now / 1000 + (symbol === 'META' ? 120 : 0),
+      })
+    },
+    () => now,
+  )
+  const api = createApi(undefined, undefined, undefined, undefined, research)
+  t.after(() => api.close())
+  const url = '/v1/markets/USD'
+  assert.equal((await api.inject('/v1/markets/unknown')).statusCode, 404)
+  const [first, second] = await Promise.all([api.inject(url), api.inject(url)])
+  assert.equal(first.statusCode, 200)
+  assert.equal(first.headers['cache-control'], 'private, no-store')
+  assert.equal(first.body, second.body)
+  assert.doesNotMatch(first.body, /fixture-key|MSFT|META/)
+  const { rows } = first.json()
+  assert.equal(rows.length, 22)
+  assert.deepEqual(rows[0].trend, [100, 99, 101])
+  assert.deepEqual(rows[1].trend, [100, 101])
+  assert.ok(!('range' in rows[0]))
+  assert.equal((await research('AAPL')).quote?.price, 101)
+  assert.equal(new Set(calls).size, 24)
+  assert.equal(calls.length, 24)
+})
+
+test('US session lines append real ticks, replace same-time corrections and reset on a new trading date', async () => {
+  let now = Date.parse('2026-11-27T15:30:00Z')
+  let tick = now
+  let price = 101
+  const read = createResearch(
+    { finn: 'fixture' },
+    async () => Response.json({ pc: 100, o: 99, c: price, dp: 1, t: tick / 1000, h: 105, l: 92 }),
+    () => now,
+  )
+  const line = async () => (await read('AAPL')).quote?.trend
+  assert.deepEqual(await line(), [100, 99, 101])
+  now += 300000
+  price = 102
+  assert.deepEqual(await line(), [100, 99, 102])
+  for (let i = 0; i < 31; i++) {
+    now += 300000
+    tick = now
+    price++
+    await line()
+  }
+  assert.deepEqual(
+    await line(),
+    Array.from({ length: 30 }, (_, i) => 104 + i),
+  )
+  now += 300000
+  tick -= 300000
+  assert.equal(await line(), undefined)
+  now += 3 * 86400000
+  tick = now
+  price = 103
+  assert.deepEqual(await line(), [100, 99, 103])
+})
+
+test('the FX list compares consecutive daily rates, with no change for a lone observation', async () => {
+  const read = createResearch({}, async (url) => {
+    const id = new URL(String(url)).pathname.split('/').at(-2) ?? ''
+    return Response.json({
+      observations: [
+        { d: '2026-11-27', [id]: { v: '1.5' } },
+        ...(id === 'FXUSDCAD' ? [{ d: '2026-11-26', [id]: { v: '1.2' } }] : []),
+      ],
+    })
+  })
+  const result = await read.list('FX')
+  assert.equal(result.source, 'Bank of Canada')
+  assert.equal(result.rows.length, 3)
+  assert.ok(Math.abs((result.rows[0].change ?? 0) - 25) < 1e-10)
+  assert.equal(result.rows[1].change, null)
+})
+
+test('empty stock lists return a clean outage and production without research stays closed', async (t) => {
+  const api = createApi(undefined, undefined, undefined, undefined, createResearch({}))
+  const off = createApi()
+  t.after(() => api.close())
+  t.after(() => off.close())
+  assert.equal((await off.inject('/v1/markets/USD')).statusCode, 404)
+  assert.equal((await api.inject('/v1/markets/CAD')).statusCode, 503)
+  assert.equal((await api.inject('/v1/markets/USD')).statusCode, 503)
+})
+
+test('Finnhub news rejects unknown hosts and strips tracking parameters', () => {
+  const now = Date.now()
+  const row = {
+    datetime: Math.floor(now / 1000),
+    headline: 'Example headline',
+    url: 'https://www.coindesk.com/markets/test?tracking=1',
+  }
+  const articles = parseFinnhub([row, { ...row, url: 'https://unknown.example/markets/news' }], now)
+  assert.equal(articles.length, 1)
+  assert.equal(articles[0].url, 'https://www.coindesk.com/markets/test')
+})

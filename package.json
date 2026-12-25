@@ -1,0 +1,35 @@
+{
+  "name": "ticker",
+  "private": true,
+  "workspaces": [
+    "apps/*",
+    "packages/*",
+    "workers"
+  ],
+  "engines": {
+    "node": "^22.13.0 || ^24.3.0 || >=26",
+    "npm": ">=10"
+  },
+  "scripts": {
+    "check:cloud": "npm run check:cloud -w @ticker/api",
+    "test": "tsx --test test/*.test.mjs apps/api/test/*.test.ts apps/mobile/test/*.test.ts",
+    "lint": "biome check apps package.json test",
+    "format": "biome check --write apps package.json test",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "build": "npm run build --workspaces --if-present",
+    "api": "npm run dev -w @ticker/api",
+    "mobile": "npm start -w @ticker/mobile"
+  },
+  "overrides": {
+    "react": "19.3.0",
+    "react-dom": "19.3.0"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.3.0",
+    "@types/node": "^22",
+    "react": "19.3.0",
+    "react-dom": "19.3.0",
+    "tsx": "^4.20.0",
+    "typescript": "~6.0.3"
+  }
+}

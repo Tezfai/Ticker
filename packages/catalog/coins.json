@@ -1,0 +1,202 @@
+{
+  "bitcoin": {
+    "symbol": "BTC",
+    "name": "Bitcoin"
+  },
+  "ethereum": {
+    "symbol": "ETH",
+    "name": "Ethereum"
+  },
+  "solana": {
+    "symbol": "SOL",
+    "name": "Solana"
+  },
+  "ripple": {
+    "symbol": "XRP",
+    "name": "XRP"
+  },
+  "binancecoin": {
+    "symbol": "BNB",
+    "name": "BNB"
+  },
+  "dogecoin": {
+    "symbol": "DOGE",
+    "name": "Dogecoin"
+  },
+  "cardano": {
+    "symbol": "ADA",
+    "name": "Cardano"
+  },
+  "tron": {
+    "symbol": "TRX",
+    "name": "TRON"
+  },
+  "chainlink": {
+    "symbol": "LINK",
+    "name": "Chainlink"
+  },
+  "avalanche-2": {
+    "symbol": "AVAX",
+    "name": "Avalanche"
+  },
+  "sui": {
+    "symbol": "SUI",
+    "name": "Sui"
+  },
+  "stellar": {
+    "symbol": "XLM",
+    "name": "Stellar"
+  },
+  "litecoin": {
+    "symbol": "LTC",
+    "name": "Litecoin"
+  },
+  "bitcoin-cash": {
+    "symbol": "BCH",
+    "name": "Bitcoin Cash"
+  },
+  "hedera-hashgraph": {
+    "symbol": "HBAR",
+    "name": "Hedera"
+  },
+  "the-open-network": {
+    "symbol": "GRAM",
+    "name": "Gram"
+  },
+  "polkadot": {
+    "symbol": "DOT",
+    "name": "Polkadot"
+  },
+  "uniswap": {
+    "symbol": "UNI",
+    "name": "Uniswap"
+  },
+  "near": {
+    "symbol": "NEAR",
+    "name": "NEAR Protocol"
+  },
+  "aptos": {
+    "symbol": "APT",
+    "name": "Aptos"
+  },
+  "aave": {
+    "symbol": "AAVE",
+    "name": "Aave"
+  },
+  "internet-computer": {
+    "symbol": "ICP",
+    "name": "Internet Computer"
+  },
+  "cosmos": {
+    "symbol": "ATOM",
+    "name": "Cosmos"
+  },
+  "ethereum-classic": {
+    "symbol": "ETC",
+    "name": "Ethereum Classic"
+  },
+  "shiba-inu": {
+    "symbol": "SHIB",
+    "name": "Shiba Inu"
+  },
+  "pepe": {
+    "symbol": "PEPE",
+    "name": "Pepe"
+  },
+  "bonk": {
+    "symbol": "BONK",
+    "name": "Bonk"
+  },
+  "dogwifcoin": {
+    "symbol": "WIF",
+    "name": "dogwifhat"
+  },
+  "monero": {
+    "symbol": "XMR",
+    "name": "Monero"
+  },
+  "zcash": {
+    "symbol": "ZEC",
+    "name": "Zcash"
+  },
+  "arbitrum": {
+    "symbol": "ARB",
+    "name": "Arbitrum"
+  },
+  "optimism": {
+    "symbol": "OP",
+    "name": "Optimism"
+  },
+  "polygon-ecosystem-token": {
+    "symbol": "POL",
+    "name": "Polygon"
+  },
+  "render-token": {
+    "symbol": "RENDER",
+    "name": "Render"
+  },
+  "bittensor": {
+    "symbol": "TAO",
+    "name": "Bittensor"
+  },
+  "fetch-ai": {
+    "symbol": "FET",
+    "name": "Artificial Superintelligence Alliance"
+  },
+  "filecoin": {
+    "symbol": "FIL",
+    "name": "Filecoin"
+  },
+  "algorand": {
+    "symbol": "ALGO",
+    "name": "Algorand"
+  },
+  "injective-protocol": {
+    "symbol": "INJ",
+    "name": "Injective"
+  },
+  "ondo-finance": {
+    "symbol": "ONDO",
+    "name": "Ondo"
+  },
+  "hyperliquid": {
+    "symbol": "HYPE",
+    "name": "Hyperliquid"
+  },
+  "jupiter-exchange-solana": {
+    "symbol": "JUP",
+    "name": "Jupiter"
+  },
+  "kaspa": {
+    "symbol": "KAS",
+    "name": "Kaspa"
+  },
+  "tezos": {
+    "symbol": "XTZ",
+    "name": "Tezos"
+  },
+  "vechain": {
+    "symbol": "VET",
+    "name": "VeChain"
+  },
+  "pax-gold": {
+    "symbol": "PAXG",
+    "name": "PAX Gold"
+  },
+  "dai": {
+    "symbol": "DAI",
+    "name": "Dai"
+  },
+  "tether": {
+    "symbol": "USDT",
+    "name": "Tether"
+  },
+  "usd-coin": {
+    "symbol": "USDC",
+    "name": "USD Coin"
+  },
+  "ethena-usde": {
+    "symbol": "USDe",
+    "name": "Ethena USDe"
+  }
+}
