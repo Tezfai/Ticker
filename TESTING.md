@@ -21,16 +21,18 @@ The root scripts run Biome formatting and lint (`npm run lint`), strict TypeScri
 - **Community & Holdings (`apps/mobile/test/community.test.ts`):** Exact decimal integer-cent holdings math, stale/incomplete total suppression, F-06 stock/event topic validation, disclosure labels, nested reply reaction updates, and author blocking state helpers.
 - **Briefing and search** (`apps/mobile/test/briefing.test.ts`, `discovery.test.ts`, `market.test.ts`) cover headline matching, event mutes, bookmark validation and capacity, search ranking, fresh movers, ordering and market pin limits.
 - **Compare and allocation** (`apps/mobile/test/compare.test.ts`, `chart.test.ts`, `briefing.test.ts`) cover percentage scales, flat and mismatched histories, sample labels, stale quotes, large balances and allocation rounding.
+- **Structured theses (F-08)** (`apps/mobile/test/theses.test.ts`) cover catalog asset validation, immutable revision appending, target-price and `±0.8%` directional resolution, early invalidation, calibration totals retaining hidden losers, and storage payload validation.
 
 ## Isolated database policy tests
 
-Run the SQL test suites under `supabase/tests/` (`identity.sql`, `crypto_community.sql`, `community_f06.sql`) only against an isolated disposable PostgreSQL instance (e.g., local PGlite or a local disposable database) after applying all migrations in `supabase/migrations/`. Every SQL test wraps its fixtures in a transaction and rolls back cleanly.
+Run the SQL test suites under `supabase/tests/` (`identity.sql`, `crypto_community.sql`, `community_f06.sql`, `theses_f08.sql`) only against an isolated disposable PostgreSQL instance (e.g., local PGlite or a local disposable database) after applying all migrations in `supabase/migrations/`. Every SQL test wraps its fixtures in a transaction and rolls back cleanly.
 
 The SQL suites verify:
-- Anonymous denial across profiles, threads, actions, and block lists.
+- Anonymous denial across profiles, threads, actions, block lists, theses, and calibration summaries.
 - Owner-only profile RLS, immutable owner IDs, handle uniqueness, pin limits, and owner-scoped JPEG avatar Storage paths.
-- Zero direct table access to `ticker_private` tables (`comments`, `reactions`, `reports`, `blocks`, `coins`, `markets`).
+- Zero direct table access to `ticker_private` tables (`comments`, `reactions`, `reports`, `blocks`, `coins`, `markets`, `theses`, `thesis_versions`).
 - Stock/event topic validation, 1-level reply nesting, cross-topic reply rejection, structured position disclosures, five-second post cooldowns, report hiding, member blocking across all topics, handle-only block list projection (no UUIDs), and unblocking.
+- Append-only thesis version immutability triggers (`UPDATE`/`DELETE` rejected), hidden thesis visibility isolation, and inclusion of hidden theses in aggregate calibration counts.
 
 ## Device testing checklist
 
@@ -44,3 +46,4 @@ Start both servers (`npm run api` and `npm run mobile`) on trusted Wi-Fi and tes
 6. **Briefing.** Pin a coin and a US stock, inspect Following and check muted companies. Open a publisher and a discussion separately. Save a story and a filing, restart, remove one and switch accounts. Verify device-local isolation and failure messaging offline.
 7. **Compare.** Change the second coin and drag across the plot. Verify both lines begin at zero and the 24-hour difference is labeled separately. Test stale quotes and unequal sample counts. Neither should yield an overlay.
 8. **Portfolio.** Add and edit several positions. Check allocation totals, the Other group, stale data suppression and the eye button across restarts and accounts. Verify hidden amounts remain absent from screen reader labels. Confirm the editor shows the selected quantity.
+9. **Structured theses (F-08).** Open a coin and a US stock, record a forecast thesis anchored to a fresh price, append an immutable `v2` revision, expand **History**, test **Hide** / **Invalidate**, and verify the **Theses & calibration** scorecard on Profile retains hidden theses in its totals after a restart.

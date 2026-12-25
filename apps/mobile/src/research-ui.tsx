@@ -39,6 +39,7 @@ import {
 } from './price-chart'
 import { PriceCard } from './price-row'
 import { SortControl } from './sort-control'
+import { type ThesesHandle, ThesisSection } from './theses-ui'
 import { Button, Checkmark, Field, Heading, Link, Notice, Screen, s, useColors } from './ui'
 
 type Point = { date: string; close: number; open?: number; high?: number; low?: number }
@@ -233,7 +234,8 @@ export function Instrument({
   back,
   followed,
   save,
-}: Pick<MarketProps, 'username' | 'now' | 'followed' | 'save'> & {
+  theses,
+}: Pick<MarketProps, 'username' | 'now' | 'followed' | 'save' | 'theses'> & {
   symbol: string
   section: Market
   back: () => void
@@ -560,6 +562,20 @@ export function Instrument({
         />
       ) : null}
       {linkError ? <Notice message="Couldn’t open the source." /> : null}
+      {theses ? (
+        <ThesisSection
+          assetKind={section}
+          assetId={symbol}
+          symbol={ticker}
+          currency={section === 'USD' ? 'USD' : 'CAD'}
+          currentPrice={quote?.price ?? last?.close ?? null}
+          quoteAt={quote?.at ?? (last ? `${last.date}T00:00:00Z` : null)}
+          source={quote ? 'Finnhub' : fx ? 'Bank of Canada' : 'Alpha Vantage'}
+          stale={quote ? marketStale(quote.at, now) : !last || marketStale(last.date, now)}
+          now={now}
+          theses={theses}
+        />
+      ) : null}
       <Discussion key={symbol} topic={stockTopic(symbol)} username={username} />
     </Screen>
   )
@@ -572,6 +588,7 @@ type MarketProps = {
   attempt: number
   now: number
   showTrend: boolean
+  theses?: ThesesHandle
 }
 
 export function EditMarketPins({
@@ -667,7 +684,16 @@ export function EditMarketPins({
   )
 }
 
-export function Markets({ frame, username, followed, save, attempt, now, showTrend }: MarketProps) {
+export function Markets({
+  frame,
+  username,
+  followed,
+  save,
+  attempt,
+  now,
+  showTrend,
+  theses,
+}: MarketProps) {
   const c = useColors()
   const [market, pick] = useState<Market>('USD')
   const [selected, select] = useState('')
@@ -718,6 +744,7 @@ export function Markets({ frame, username, followed, save, attempt, now, showTre
           if (!marketRows(market, '', next, true).length) filter(false)
         }}
         now={now}
+        theses={theses}
         back={() => select('')}
       />
     )

@@ -37,6 +37,7 @@ Sign in to Expo Go and use the same account for the CLI. From `apps/mobile`, run
 - **Market events (F-05)** group original SEC filings (`10-K`, `10-Q`, `8-K`, `DEF 14A`) and `/A` amendments into canonical events with chronological revision timelines, decoded Form 8-K item disclosures, deterministic close-to-close price reactions (from cached daily history), primary SEC document links, and event discussion threads.
 - **Portfolio** values manually entered crypto holdings in USD and shows each coin’s share. If any price is stale or missing, the total and allocation stay hidden. The eye button hides amounts and quantities on the summary. Names and percentages remain visible, and editing shows the quantity. Holdings, this preference and saved reading stay in account-specific Expo SecureStore on this device.
 - **Community (F-06)** supports member discussions across coins, news stories, stocks/FX, and market events with 1-level threaded replies, optional structured position disclosures (`Long`, `Short`, `No position`), reactions, reporting, and member blocking (manageable in Profile).
+- **Structured theses & accountability (F-08)** let you record timestamped forecasts (`Bullish`, `Bearish`, `Neutral`) anchored to a fresh observed price with horizon (`7d`, `30d`, `90d`, `1y`), optional target price, catalysts, mandatory invalidation criteria, and position disclosure. Revisions are append-only (`v1`, `v2`, …), resolution is deterministic, and hidden theses remain counted in Profile calibration totals.
 
 ## Market sources
 
@@ -55,7 +56,7 @@ Bank of Canada daily averages and publisher RSS feeds require no keys. Personal 
 
 ## Configure Supabase for development
 
-1. Apply the migrations under `supabase/migrations/` (`20261223192500_identity.sql`, `20261224001200_crypto_community.sql`, and `20261225001500_community_f06.sql`) to your own development Supabase project after reviewing `--dry-run` output. Never run the SQL test fixtures in `supabase/tests/` against a hosted project.
+1. Apply the migrations under `supabase/migrations/` (`20261223192500_identity.sql`, `20261224001200_crypto_community.sql`, `20261225001500_community_f06.sql`, and `20261225013000_theses_f08.sql`) to your own development Supabase project after reviewing `--dry-run` output. Never run the SQL test fixtures in `supabase/tests/` against a hosted project.
 2. Enable Supabase email sign-up with confirmation. For code mode, configure custom SMTP (such as Resend with a sending-only API key), install both templates ([Confirm signup](supabase/templates/confirmation.html) and [Reset password](supabase/templates/recovery.html)), and set `EXPO_PUBLIC_AUTH_EMAIL_MODE=code`.
 3. For link mode (`EXPO_PUBLIC_AUTH_EMAIL_MODE=link`), add exact app return URLs in Supabase Auth → URL Configuration (`ticker://auth/email` for native builds and `exp://<your-computer-name>.local:8081/--/auth/email` for Expo Go; Supabase rejects non-loopback raw IP addresses).
 4. Optional OAuth sign-in requires configuring provider credentials and `ticker://auth/callback` in Supabase alongside an Expo development build.

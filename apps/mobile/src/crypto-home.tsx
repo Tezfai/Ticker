@@ -34,6 +34,7 @@ import { Portfolio } from './portfolio-ui'
 import { PriceCard } from './price-row'
 import { EditMarketPins, Instrument, Markets } from './research-ui'
 import { SortControl } from './sort-control'
+import { ThesisSection, useTheses } from './theses-ui'
 import { Field, Link, Notice, Screen, s, useColors } from './ui'
 import { type Shelf, Watchlist } from './watchlist-ui'
 
@@ -127,6 +128,7 @@ export function Home({ userId, username, pins, followed, onProfile, manage, onPi
   const [busy, setBusy] = useState(false)
   const [error, warn] = useState('')
   const library = useReadingList(userId)
+  const theses = useTheses(userId)
   const filings = useFilings(attempt, tab === 'Home' && needsFilings(channel, followed))
   const wantsQuotes =
     tab === 'Home' && shelf !== 'Coins' && marketRows(shelf, '', followed, true).length > 0
@@ -172,6 +174,7 @@ export function Home({ userId, username, pins, followed, onProfile, manage, onPi
         now={now}
         followed={followed}
         save={save}
+        theses={theses}
         back={back}
       />
     )
@@ -279,6 +282,18 @@ export function Home({ userId, username, pins, followed, onProfile, manage, onPi
             ))}
           </View>
         ) : null}
+        <ThesisSection
+          assetKind="coin"
+          assetId={asset}
+          symbol={assets[asset].symbol}
+          currency="USD"
+          currentPrice={selected?.price ?? null}
+          quoteAt={selected?.updatedAt ?? null}
+          source="CoinGecko"
+          stale={!selected || stalePrice(selected, now)}
+          now={now}
+          theses={theses}
+        />
         <Discussion key={asset} topic={`coin:${asset}`} username={username} />
       </Screen>
     )
@@ -330,6 +345,7 @@ export function Home({ userId, username, pins, followed, onProfile, manage, onPi
         attempt={attempt}
         now={now}
         showTrend={showTrend}
+        theses={theses}
       />
     )
   if (tab === 'Portfolio')

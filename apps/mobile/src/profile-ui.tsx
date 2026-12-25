@@ -22,6 +22,7 @@ import {
   toggle,
 } from './model'
 import { avatarLink, choosePhoto, readProfile, savePins, saveProfile } from './profiles'
+import { AccountabilityCard } from './theses-ui'
 import { Button, Checkmark, Field, Heading, Link, Notice, Screen, s, useColors } from './ui'
 
 type Step = 1 | 2 | 3
@@ -558,6 +559,7 @@ export function Account({ user }: { user: Member }) {
           <ShieldCheck color={c.accent} size={21} />
           <Text style={[s.small, { color: c.muted, flex: 1 }]}>{user.email || 'Signed in'}</Text>
         </View>
+        <AccountabilityCard userId={user.id} />
         <BlockedMembers />
       </View>
       {error ? <Notice message={error} /> : null}
