@@ -1,9 +1,25 @@
 import Fastify from 'fastify'
+import { z } from 'zod'
+import type { AnalystService } from './analyst.js'
 import { CryptoPaused, type CryptoSource } from './crypto.js'
 import { eventReaction, type FeedSource, issuers } from './filings.js'
 import { MarketCooldown, type PrivateMarket } from './market.js'
 import type { NewsSource } from './news.js'
 import { boards, instruments, type ResearchSource } from './research.js'
+
+const researchQueryBody = z.object({
+  question: z.string().trim().min(3).max(400),
+  symbol: z.string().trim().max(24).optional(),
+  assetId: z.string().trim().max(80).optional(),
+  eventId: z.string().trim().max(30).optional(),
+})
+
+const factCheckBody = z.object({
+  claim: z.string().trim().min(4).max(400),
+  symbol: z.string().trim().max(24).optional(),
+  assetId: z.string().trim().max(80).optional(),
+  eventId: z.string().trim().max(30).optional(),
+})
 
 export function createApi(
   feed?: FeedSource,
@@ -11,6 +27,7 @@ export function createApi(
   crypto?: CryptoSource,
   news?: NewsSource,
   research?: ResearchSource,
+  analyst?: AnalystService,
 ) {
   const api = Fastify()
   api.get<{ Params: { market: string } }>('/v1/markets/:market', async (request, reply) => {
@@ -110,6 +127,28 @@ export function createApi(
       return { ...found, reaction }
     } catch {
       return reply.code(503).send({ error: 'feed_unavailable' })
+    }
+  })
+  api.post('/v1/ai/research', async (request, reply) => {
+    reply.header('Cache-Control', 'private, no-store')
+    if (!analyst) return reply.code(404).send({ error: 'analyst_disabled' })
+    const parsed = researchQueryBody.safeParse(request.body)
+    if (!parsed.success) return reply.code(400).send({ error: 'invalid_request' })
+    try {
+      return await analyst.askResearch(parsed.data)
+    } catch {
+      return reply.code(503).send({ error: 'analyst_unavailable' })
+    }
+  })
+  api.post('/v1/claims/fact-check', async (request, reply) => {
+    reply.header('Cache-Control', 'private, no-store')
+    if (!analyst) return reply.code(404).send({ error: 'analyst_disabled' })
+    const parsed = factCheckBody.safeParse(request.body)
+    if (!parsed.success) return reply.code(400).send({ error: 'invalid_request' })
+    try {
+      return await analyst.factCheck(parsed.data)
+    } catch {
+      return reply.code(503).send({ error: 'analyst_unavailable' })
     }
   })
   return api

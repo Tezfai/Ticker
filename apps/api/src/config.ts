@@ -11,6 +11,10 @@ const settings = z
     ALPHA_API_KEY: z.string().trim().optional(),
     TIINGO_API_KEY: z.string().trim().optional(),
     TINGO_API_KEY: z.string().trim().optional(),
+    GEMINI_API_KEY: z.string().trim().optional(),
+    GEMINI_MODEL: z.string().trim().optional(),
+    OPENAI_API_KEY: z.string().trim().optional(),
+    OPENAI_MODEL: z.string().trim().optional(),
     TIINGO_DEVICE_IP: z
       .ipv4()
       .regex(/^(?:127\.0\.0\.1$|10\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.)/)

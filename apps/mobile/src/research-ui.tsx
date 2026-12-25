@@ -5,6 +5,7 @@ import SlidersHorizontal from 'lucide-react-native/icons/sliders-horizontal'
 import Star from 'lucide-react-native/icons/star'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { ActivityIndicator, Pressable, Text, View } from 'react-native'
+import { AnalystPanel } from './analyst-ui'
 import { apiOrigin } from './api'
 import { axisDates, formatChartValue, formatShortDate } from './chart'
 import { changeColor } from './colors'
@@ -563,6 +564,7 @@ export function Instrument({
         />
       ) : null}
       {linkError ? <Notice message="Couldn’t open the source." /> : null}
+      <AnalystPanel symbol={symbol} label={ticker} />
       {theses ? (
         <ThesisSection
           assetKind={section}

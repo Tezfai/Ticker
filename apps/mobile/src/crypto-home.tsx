@@ -9,6 +9,7 @@ import Star from 'lucide-react-native/icons/star'
 import UserRound from 'lucide-react-native/icons/user-round'
 import { type ReactNode, useRef, useState } from 'react'
 import { ActivityIndicator, Pressable, Text, useWindowDimensions, View } from 'react-native'
+import { AnalystPanel } from './analyst-ui'
 import { type Channel, type Entry, isStory, mentions, needsFilings } from './briefing'
 import { Briefing, StoryDetail, useReadingList } from './briefing-ui'
 import { Compare } from './compare-ui'
@@ -282,6 +283,7 @@ export function Home({ userId, username, pins, followed, onProfile, manage, onPi
             ))}
           </View>
         ) : null}
+        <AnalystPanel assetId={asset} label={assets[asset].symbol} />
         <ThesisSection
           assetKind="coin"
           assetId={asset}

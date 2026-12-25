@@ -39,6 +39,7 @@ Sign in to Expo Go and use the same account for the CLI. From `apps/mobile`, run
 - **Community (F-06)** supports member discussions across coins, news stories, stocks/FX, and market events with 1-level threaded replies, optional structured position disclosures (`Long`, `Short`, `No position`), reactions, reporting, and member blocking (manageable in Profile).
 - **Structured theses & accountability (F-08)** let you record timestamped forecasts (`Bullish`, `Bearish`, `Neutral`) anchored to a fresh observed price with horizon (`7d`, `30d`, `90d`, `1y`), optional target price, catalysts, mandatory invalidation criteria, and position disclosure. Revisions are append-only (`v1`, `v2`, …), resolution is deterministic, and hidden theses remain counted in Profile calibration totals.
 - **Financials & Valuation Lab (F-16)** extracts up to five audited SEC EDGAR 10-K fiscal years per US stock (revenue, gross profit, operating income, net income, operating cash flow, CapEx, free cash flow, cash, assets, liabilities, equity, and diluted shares) into an interactive multi-year bar chart, trailing valuation/profitability ratios (`Market cap`, `P/E`, `P/S`, `P/FCF`, `FCF yield`, margins, and revenue CAGR), and an illustrative 5-year Bear/Base/Bull DCF scenario calculator with adjustable growth, discount rate, and terminal multiple steppers.
+- **Evidence-Grounded AI Analyst & Claim Fact-Checker (F-09 & F-10)** answers research questions and verifies claims on every stock, coin, and SEC event page — plus inline **Check claim** right on community comments. Pre-computed deterministic financial tools, parallel cache-first retrieval, in-flight request coalescing, and 5-minute `sourceSetHash` response caching keep latency ultra-low. Optional fast LLM synthesis (`GEMINI_API_KEY` with `gemini-2.5-flash` or `OPENAI_API_KEY` with `gpt-4.1-mini` in `apps/api/.env`) validates every citation ID against retrieved evidence and fails closed to instant deterministic synthesis when unconfigured or rate-limited.
 
 ## Market sources
 
@@ -52,6 +53,7 @@ Keep provider credentials only in the ignored `apps/api/.env` and restart the AP
 | `TWEL_API_KEY` | [Twelve Data](https://twelvedata.com/pricing) non-display internal consistency checks for US equities and FX |
 | `TIINGO_API_KEY` and `TIINGO_DEVICE_IP` | Optional [Tiingo](https://www.tiingo.com/tos/) aggregate SPY proxy and breadth counts restricted to one trusted LAN IPv4 address (disabled by default) |
 | `SEC_CONTACT_EMAIL` | Contact email sent in the SEC EDGAR `User-Agent` header for submissions and company facts |
+| `GEMINI_API_KEY` / `OPENAI_API_KEY` | Optional fast LLM synthesis (`gemini-2.5-flash` or `gpt-4.1-mini`) for F-09/F-10 Analyst; automatically uses instant deterministic evidence mode when unset |
 
 Bank of Canada daily averages and publisher RSS feeds require no keys. Personal data access does not establish public redistribution rights.
 

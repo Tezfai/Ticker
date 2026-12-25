@@ -1,3 +1,4 @@
+import { createAnalyst } from './analyst.js'
 import { createApi } from './app.js'
 import { config } from './config.js'
 import { createCrypto } from './crypto.js'
@@ -16,6 +17,10 @@ const {
   ALPHA_API_KEY,
   TIINGO_API_KEY,
   TINGO_API_KEY,
+  GEMINI_API_KEY,
+  GEMINI_MODEL,
+  OPENAI_API_KEY,
+  OPENAI_MODEL,
   TIINGO_DEVICE_IP,
 } = config(process.env)
 const token = TIINGO_API_KEY || TINGO_API_KEY
@@ -25,20 +30,37 @@ const market =
     ? { device: TIINGO_DEVICE_IP, read: createMarket(token) }
     : undefined
 const feed = SEC_CONTACT_EMAIL ? createFeed({ contact: SEC_CONTACT_EMAIL }) : undefined
-const api = createApi(
-  feed,
-  market,
-  preview && CG_API_KEY ? createCrypto(CG_API_KEY) : undefined,
-  preview ? createNews(fetch, Date.now, FINHUB_API_KEY) : undefined,
-  preview
-    ? createResearch({
-        alpha: ALPHA_API_KEY,
-        twelve: TWEL_API_KEY,
-        finn: FINHUB_API_KEY,
-        contact: SEC_CONTACT_EMAIL,
-      })
-    : undefined,
-)
+const crypto = preview && CG_API_KEY ? createCrypto(CG_API_KEY) : undefined
+const news = preview ? createNews(fetch, Date.now, FINHUB_API_KEY) : undefined
+const research = preview
+  ? createResearch({
+      alpha: ALPHA_API_KEY,
+      twelve: TWEL_API_KEY,
+      finn: FINHUB_API_KEY,
+      contact: SEC_CONTACT_EMAIL,
+    })
+  : undefined
+const analyst = preview
+  ? createAnalyst({
+      config: {
+        geminiKey: GEMINI_API_KEY,
+        geminiModel: GEMINI_MODEL,
+        openaiKey: OPENAI_API_KEY,
+        openaiModel: OPENAI_MODEL,
+      },
+      research,
+      feed,
+      crypto,
+      news,
+    })
+  : undefined
+const api = createApi(feed, market, crypto, news, research, analyst)
 await api.listen({ host: HOST, port: PORT })
 console.log('Ticker API listening on port', PORT)
-if (preview) console.log('Private market summary:', market ? 'one device enabled' : 'off')
+if (preview) {
+  console.log('Private market summary:', market ? 'one device enabled' : 'off')
+  console.log(
+    'Evidence analyst:',
+    GEMINI_API_KEY ? 'gemini-fast' : OPENAI_API_KEY ? 'openai-fast' : 'deterministic-only',
+  )
+}

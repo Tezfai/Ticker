@@ -4,6 +4,9 @@ import CornerDownRight from 'lucide-react-native/icons/corner-down-right'
 import Star from 'lucide-react-native/icons/star'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ActivityIndicator, Alert, Pressable, Text, View } from 'react-native'
+import { type FactCheckResponse, runFactCheck, topicContext } from './analyst'
+import { InlineClaimVerdict } from './analyst-ui'
+import { apiOrigin } from './api'
 import { client } from './client'
 import {
   type Comment,
@@ -53,8 +56,28 @@ export function Discussion({ topic, username }: { topic: string; username: strin
   const [more, setMore] = useState(false)
   const [error, warn] = useState('')
   const [loading, setLoading] = useState(true)
+  const [checks, setChecks] = useState<
+    Record<number, { loading: boolean; result?: FactCheckResponse; error?: string }>
+  >({})
   const generation = useRef(0)
   const locked = useRef(false)
+
+  async function verifyComment(row: Comment) {
+    if (checks[row.id]?.loading) return
+    setChecks((prev) => ({ ...prev, [row.id]: { loading: true } }))
+    try {
+      const result = await runFactCheck(apiOrigin(), {
+        claim: row.body,
+        ...topicContext(topic),
+      })
+      setChecks((prev) => ({ ...prev, [row.id]: { loading: false, result } }))
+    } catch {
+      setChecks((prev) => ({
+        ...prev,
+        [row.id]: { loading: false, error: 'Fact-check unavailable right now.' },
+      }))
+    }
+  }
 
   const load = useCallback(
     async (before?: number) => {
@@ -245,6 +268,11 @@ export function Discussion({ topic, username }: { topic: string; username: strin
             </Pressable>
           ) : null}
           <View style={[s.row, { marginLeft: 'auto', gap: 12 }]}>
+            <Link
+              disabled={busy || loading || Boolean(checks[row.id]?.loading)}
+              label={checks[row.id]?.result ? 'Recheck' : 'Check claim'}
+              onPress={() => void verifyComment(row)}
+            />
             {row.mine ? (
               <Link
                 disabled={busy || loading}
@@ -267,6 +295,13 @@ export function Discussion({ topic, username }: { topic: string; username: strin
             )}
           </View>
         </View>
+        {checks[row.id] ? (
+          <InlineClaimVerdict
+            loading={checks[row.id].loading}
+            result={checks[row.id].result}
+            error={checks[row.id].error}
+          />
+        ) : null}
         {!nested && row.replies?.length ? (
           <View style={{ gap: 6, marginTop: 4 }}>
             {row.replies.map((reply) => renderComment(reply, true))}

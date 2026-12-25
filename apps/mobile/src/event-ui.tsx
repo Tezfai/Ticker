@@ -4,6 +4,7 @@ import ChevronRight from 'lucide-react-native/icons/chevron-right'
 import FileText from 'lucide-react-native/icons/file-text'
 import { useEffect, useState } from 'react'
 import { ActivityIndicator, Pressable, Text, View } from 'react-native'
+import { AnalystPanel } from './analyst-ui'
 import { apiOrigin } from './api'
 import { formatChartValue, formatShortDate } from './chart'
 import { eventTopic } from './community'
@@ -390,6 +391,11 @@ export function EventDetail({
               ))}
             </View>
           ) : null}
+          <AnalystPanel
+            eventId={event.id}
+            symbol={event.symbol}
+            label={`${event.symbol} Form ${event.form}`}
+          />
           <Discussion key={event.id} topic={eventTopic(event.id)} username={username} />
         </>
       ) : loading ? (
