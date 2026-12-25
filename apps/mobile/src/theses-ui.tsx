@@ -5,8 +5,12 @@ import ChevronUp from 'lucide-react-native/icons/chevron-up'
 import Eye from 'lucide-react-native/icons/eye'
 import EyeOff from 'lucide-react-native/icons/eye-off'
 import Plus from 'lucide-react-native/icons/plus'
+import Sparkles from 'lucide-react-native/icons/sparkles'
 import { useEffect, useRef, useState } from 'react'
 import { Pressable, Text, View } from 'react-native'
+import { runThesisCheck, type ThesisCheckResponse } from './analyst'
+import { ThesisCheckCard } from './analyst-ui'
+import { apiOrigin } from './api'
 import { formatChartValue, formatShortDate } from './chart'
 import { type Disclosure, disclosureLabels, disclosureOptions } from './community'
 import { changeText, when } from './crypto'
@@ -230,6 +234,33 @@ function ThesisCard({
   )
   const [note, setNote] = useState('')
   const [formError, setFormError] = useState('')
+  const [aiCheck, setAiCheck] = useState<{
+    loading: boolean
+    result?: ThesisCheckResponse
+    error?: string
+  }>({ loading: false })
+
+  async function runEvidenceCheck() {
+    if (aiCheck.loading) return
+    setAiCheck({ loading: true })
+    try {
+      const result = await runThesisCheck(apiOrigin(), {
+        assetKind: thesis.assetKind,
+        assetId: thesis.assetId,
+        symbol: thesis.symbol,
+        direction: thesis.direction,
+        summary: latest.summary,
+        invalidation: latest.invalidation,
+        catalysts: latest.catalysts,
+        entryPrice: thesis.entryPrice,
+        targetPrice: latest.targetPrice,
+        createdAt: thesis.createdAt,
+      })
+      setAiCheck({ loading: false, result })
+    } catch {
+      setAiCheck({ loading: false, error: 'Evidence check unavailable right now.' })
+    }
+  }
 
   const dirColor =
     thesis.direction === 'bullish' ? c.gain : thesis.direction === 'bearish' ? c.loss : c.muted
@@ -391,11 +422,32 @@ function ThesisCard({
             <Text style={{ fontSize: 13.5, fontWeight: '600', color: c.muted }}>
               History ({thesis.versions.length})
             </Text>
+            {aiCheck.loading || aiCheck.result || aiCheck.error ? (
+              <ThesisCheckCard
+                loading={aiCheck.loading}
+                result={aiCheck.result}
+                error={aiCheck.error}
+              />
+            ) : null}
+
             {showHistory ? (
               <ChevronUp size={15} color={c.muted} />
             ) : (
               <ChevronDown size={15} color={c.muted} />
             )}
+          </Pressable>
+        ) : null}
+        {!thesis.resolution ? (
+          <Pressable
+            accessibilityRole="button"
+            disabled={aiCheck.loading || theses.busy}
+            onPress={() => void runEvidenceCheck()}
+            style={[s.row, { gap: 4, minHeight: 36 }]}
+          >
+            <Sparkles size={14} color={c.accent} />
+            <Text style={{ fontSize: 13.5, fontWeight: '600', color: c.accent }}>
+              {aiCheck.result ? 'Recheck evidence' : 'Check vs. evidence'}
+            </Text>
           </Pressable>
         ) : null}
         {!thesis.resolution && ready && livePrice && quoteAt ? (
@@ -444,6 +496,10 @@ function ThesisCard({
           </Text>
         </Pressable>
       </View>
+
+      {aiCheck.loading || aiCheck.result || aiCheck.error ? (
+        <ThesisCheckCard loading={aiCheck.loading} result={aiCheck.result} error={aiCheck.error} />
+      ) : null}
 
       {showHistory ? (
         <View style={{ gap: 8, paddingTop: 10, borderTopWidth: 1, borderColor: c.line }}>

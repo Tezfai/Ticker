@@ -6,6 +6,7 @@ import { createFeed } from './filings.js'
 import { createMarket } from './market.js'
 import { createNews } from './news.js'
 import { createResearch } from './research.js'
+import { createScreener } from './screener.js'
 
 const {
   HOST,
@@ -18,12 +19,16 @@ const {
   TIINGO_API_KEY,
   TINGO_API_KEY,
   GEMINI_API_KEY,
+  gemini_api_key,
   GEMINI_MODEL,
   OPENAI_API_KEY,
+  openai_api_key,
   OPENAI_MODEL,
   TIINGO_DEVICE_IP,
 } = config(process.env)
 const token = TIINGO_API_KEY || TINGO_API_KEY
+const geminiKey = GEMINI_API_KEY || gemini_api_key
+const openaiKey = OPENAI_API_KEY || openai_api_key
 const preview = process.env.NODE_ENV !== 'production'
 const market =
   preview && token && TIINGO_DEVICE_IP
@@ -43,9 +48,9 @@ const research = preview
 const analyst = preview
   ? createAnalyst({
       config: {
-        geminiKey: GEMINI_API_KEY,
+        geminiKey,
         geminiModel: GEMINI_MODEL,
-        openaiKey: OPENAI_API_KEY,
+        openaiKey,
         openaiModel: OPENAI_MODEL,
       },
       research,
@@ -54,13 +59,14 @@ const analyst = preview
       news,
     })
   : undefined
-const api = createApi(feed, market, crypto, news, research, analyst)
+const screener = research ? createScreener({ research, feed }) : undefined
+const api = createApi(feed, market, crypto, news, research, analyst, screener)
 await api.listen({ host: HOST, port: PORT })
 console.log('Ticker API listening on port', PORT)
 if (preview) {
   console.log('Private market summary:', market ? 'one device enabled' : 'off')
   console.log(
     'Evidence analyst:',
-    GEMINI_API_KEY ? 'gemini-fast' : OPENAI_API_KEY ? 'openai-fast' : 'deterministic-only',
+    geminiKey ? 'gemini-fast' : openaiKey ? 'openai-fast' : 'deterministic-only',
   )
 }

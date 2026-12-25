@@ -9,6 +9,7 @@ import { coinMovers, displaySymbol, searchTicker } from './discovery'
 import type { Market } from './market'
 import type { Story } from './news'
 import { PriceRow } from './price-row'
+import { ScreenerPanel } from './screener-ui'
 import { Field, Link, Screen, s, useColors } from './ui'
 
 type Side = 'Gainers' | 'Losers'
@@ -34,6 +35,7 @@ const heading = { fontSize: 21, letterSpacing: -0.45, fontWeight: '600' } as con
 const category = { Crypto: 'Coin', USD: 'US stock', CAD: 'CAD stock', FX: 'FX' }
 
 export function Discovery(props: Props) {
+  const [mode, setMode] = useState<'search' | 'screener'>('search')
   const [text, setText] = useState('')
   const query = props.query ?? text
   const search = (value: string) => {
@@ -43,19 +45,72 @@ export function Discovery(props: Props) {
   const c = useColors()
   const body = (
     <>
-      <Field
-        label="Search Ticker"
-        placeholder="Coins, stocks, FX or news"
-        icon={<Search color={c.muted} size={19} />}
-        value={query}
-        onChangeText={search}
-        maxLength={100}
-        returnKeyType="search"
-      />
-      {query.trim() ? (
-        <Results {...props} key={query} query={query} clear={() => search('')} />
+      <View
+        style={[
+          s.row,
+          {
+            gap: 4,
+            backgroundColor: c.panel,
+            padding: 3,
+            borderRadius: 14,
+            borderWidth: 1,
+            borderColor: c.line,
+          },
+        ]}
+      >
+        {(
+          [
+            ['search', 'Search'],
+            ['screener', 'Screener & Radar'],
+          ] as const
+        ).map(([key, label]) => {
+          const active = mode === key
+          return (
+            <Pressable
+              key={key}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: active }}
+              onPress={() => setMode(key)}
+              style={{
+                flex: 1,
+                minHeight: 42,
+                borderRadius: 11,
+                justifyContent: 'center',
+                alignItems: 'center',
+                backgroundColor: active ? c.bg : 'transparent',
+                borderWidth: 1,
+                borderColor: active ? c.line : 'transparent',
+              }}
+            >
+              <Text style={[s.label, { color: active ? c.ink : c.muted }]}>{label}</Text>
+            </Pressable>
+          )
+        })}
+      </View>
+      {mode === 'screener' ? (
+        <ScreenerPanel
+          prices={props.prices}
+          now={props.now}
+          openCoin={props.openCoin}
+          openMarket={props.openMarket}
+        />
       ) : (
-        <Movers {...props} />
+        <>
+          <Field
+            label="Search Ticker"
+            placeholder="Coins, stocks, FX or news"
+            icon={<Search color={c.muted} size={19} />}
+            value={query}
+            onChangeText={search}
+            maxLength={100}
+            returnKeyType="search"
+          />
+          {query.trim() ? (
+            <Results {...props} key={query} query={query} clear={() => search('')} />
+          ) : (
+            <Movers {...props} />
+          )}
+        </>
       )}
     </>
   )

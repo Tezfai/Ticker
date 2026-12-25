@@ -364,6 +364,28 @@ export function createResearch(keys: Keys, fetcher = fetch, clock = Date.now) {
       }
     })
   }
+  function secAnnual(symbol: string) {
+    const issuer = issuers.find((x) => x.symbol === symbol)
+    if (!issuer || !keys.contact) return Promise.resolve(null)
+    return read(`facts:${symbol}`, 6 * 60 * minute, async () => {
+      if (!spend('sec', 30, 1500)) throw new Error()
+      const start = Math.max(clock(), secAt)
+      secAt = start + 500
+      await wait(Math.max(0, start - clock()))
+      const cik = String(issuer.cik).padStart(10, '0')
+      return annualFacts(
+        await json(`https://data.sec.gov/api/xbrl/companyfacts/CIK${cik}.json`, {
+          'User-Agent': `Ticker development ${keys.contact}`,
+        }),
+        issuer.cik,
+      )
+    })
+  }
+  async function cachedAnnual(symbol: string) {
+    const saved = cache.get(`facts:${symbol}`)
+    if (!saved || clock() >= saved.next) return null
+    return (await saved.promise) as ReturnType<typeof annualFacts> | null
+  }
   async function detail(symbol: string) {
     if (!instruments.includes(symbol)) throw new Error('Unsupported instrument')
     const issuer = issuers.find((x) => x.symbol === symbol)
@@ -394,21 +416,7 @@ export function createResearch(keys: Keys, fetcher = fetch, clock = Date.now) {
         },
       ),
       issuer && keys.finn ? usPrice(symbol) : null,
-      issuer && keys.contact
-        ? read(`facts:${symbol}`, 6 * 60 * minute, async () => {
-            if (!spend('sec', 30, 1500)) throw new Error()
-            const start = Math.max(clock(), secAt)
-            secAt = start + 500
-            await wait(Math.max(0, start - clock()))
-            const cik = String(issuer.cik).padStart(10, '0')
-            return annualFacts(
-              await json(`https://data.sec.gov/api/xbrl/companyfacts/CIK${cik}.json`, {
-                'User-Agent': `Ticker development ${keys.contact}`,
-              }),
-              issuer.cik,
-            )
-          })
-        : null,
+      issuer && keys.contact ? secAnnual(symbol) : null,
       // Twelve Data Basic is non-display. Compare same-day observations internally only.
       (issuer || fx) && keys.twelve
         ? read(`check:${symbol}`, 6 * 60 * minute, async () => {
@@ -478,6 +486,6 @@ export function createResearch(keys: Keys, fetcher = fetch, clock = Date.now) {
     const resolved = (await saved.promise) as Point[] | null
     return Array.isArray(resolved) ? resolved : null
   }
-  return Object.assign(detail, { list, cachedHistory })
+  return Object.assign(detail, { list, cachedHistory, annual: secAnnual, cachedAnnual })
 }
 export type ResearchSource = ReturnType<typeof createResearch>

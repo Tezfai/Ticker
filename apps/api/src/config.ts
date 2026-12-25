@@ -12,8 +12,10 @@ const settings = z
     TIINGO_API_KEY: z.string().trim().optional(),
     TINGO_API_KEY: z.string().trim().optional(),
     GEMINI_API_KEY: z.string().trim().optional(),
+    gemini_api_key: z.string().trim().optional(),
     GEMINI_MODEL: z.string().trim().optional(),
     OPENAI_API_KEY: z.string().trim().optional(),
+    openai_api_key: z.string().trim().optional(),
     OPENAI_MODEL: z.string().trim().optional(),
     TIINGO_DEVICE_IP: z
       .ipv4()

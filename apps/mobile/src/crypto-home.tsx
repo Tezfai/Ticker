@@ -5,11 +5,13 @@ import CompareIcon from 'lucide-react-native/icons/git-compare-arrows'
 import House from 'lucide-react-native/icons/house'
 import RefreshCw from 'lucide-react-native/icons/refresh-cw'
 import Search from 'lucide-react-native/icons/search'
+import Sparkles from 'lucide-react-native/icons/sparkles'
 import Star from 'lucide-react-native/icons/star'
 import UserRound from 'lucide-react-native/icons/user-round'
-import { type ReactNode, useRef, useState } from 'react'
+import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
 import { ActivityIndicator, Pressable, Text, useWindowDimensions, View } from 'react-native'
-import { AnalystPanel } from './analyst-ui'
+import { AlertBellButton, AlertCenter, AlertSection, useAlerts } from './alerts-ui'
+import { AnalystHub, AnalystPanel } from './analyst-ui'
 import { type Channel, type Entry, isStory, mentions, needsFilings } from './briefing'
 import { Briefing, StoryDetail, useReadingList } from './briefing-ui'
 import { Compare } from './compare-ui'
@@ -29,7 +31,14 @@ import { Discussion } from './discussion'
 import { EventDetail } from './event-ui'
 import type { Filing } from './feed'
 import { useFilings } from './home-ui'
-import { type Market, type MarketOrder, marketRows, orderInstruments, parseList } from './market'
+import {
+  type Market,
+  type MarketOrder,
+  type MarketPrice,
+  marketRows,
+  orderInstruments,
+  parseList,
+} from './market'
 import { parseNews, type Story } from './news'
 import { Portfolio } from './portfolio-ui'
 import { PriceCard } from './price-row'
@@ -56,8 +65,10 @@ type Page =
   | { kind: 'coin' | 'compare'; id: Asset }
   | { kind: 'market'; section: Market; symbol: string }
   | { kind: 'story'; story: Story }
-  | { kind: 'event'; filing: Filing }
+  | { kind: 'event'; eventId: string; filing?: Filing }
   | { kind: 'edit'; section: Market }
+  | { kind: 'alerts' }
+  | { kind: 'analyst' }
 
 function Navigation({ current, go }: { current: Tab; go: (tab: Tab) => void }) {
   const c = useColors()
@@ -130,11 +141,59 @@ export function Home({ userId, username, pins, followed, onProfile, manage, onPi
   const [error, warn] = useState('')
   const library = useReadingList(userId)
   const theses = useTheses(userId)
-  const filings = useFilings(attempt, tab === 'Home' && needsFilings(channel, followed))
+  const alerts = useAlerts(userId)
+  const hasActiveFilingAlert = alerts.rules.some((r) => r.enabled && r.kind === 'sec_filing')
+  const hasActiveUsdAlert = alerts.rules.some(
+    (r) => r.enabled && r.assetKind === 'USD' && r.kind !== 'sec_filing',
+  )
+  const hasActiveCadAlert = alerts.rules.some((r) => r.enabled && r.assetKind === 'CAD')
+  const hasActiveFxAlert = alerts.rules.some((r) => r.enabled && r.assetKind === 'FX')
+  const filings = useFilings(
+    attempt,
+    (tab === 'Home' && needsFilings(channel, followed)) || hasActiveFilingAlert,
+  )
   const wantsQuotes =
     tab === 'Home' && shelf !== 'Coins' && marketRows(shelf, '', followed, true).length > 0
   const quotes = usePreview(`markets/${shelf}`, parseList, attempt, wantsQuotes)
-  const prices = new Map((crypto.data ?? []).map((q) => [q.id, q]))
+  const usdAlerts = usePreview(
+    'markets/USD',
+    parseList,
+    attempt,
+    hasActiveUsdAlert && (!wantsQuotes || shelf !== 'USD'),
+  )
+  const cadAlerts = usePreview(
+    'markets/CAD',
+    parseList,
+    attempt,
+    hasActiveCadAlert && (!wantsQuotes || shelf !== 'CAD'),
+  )
+  const fxAlerts = usePreview(
+    'markets/FX',
+    parseList,
+    attempt,
+    hasActiveFxAlert && (!wantsQuotes || shelf !== 'FX'),
+  )
+  const prices = useMemo(() => new Map((crypto.data ?? []).map((q) => [q.id, q])), [crypto.data])
+  const alertMarketPrices = useMemo(() => {
+    const map: Partial<Record<Market, Map<string, MarketPrice>>> = {}
+    if (quotes.data) map[quotes.data.market] = quotes.data.prices
+    if (usdAlerts.data) map.USD = usdAlerts.data.prices
+    if (cadAlerts.data) map.CAD = cadAlerts.data.prices
+    if (fxAlerts.data) map.FX = fxAlerts.data.prices
+    return map
+  }, [quotes.data, usdAlerts.data, cadAlerts.data, fxAlerts.data])
+  const evaluateAlertsNow = alerts.evaluate
+  useEffect(() => {
+    if (!alerts.loaded) return
+    void evaluateAlertsNow(
+      {
+        coinPrices: prices,
+        marketPrices: alertMarketPrices,
+        filings: filings.feed?.items,
+      },
+      now,
+    )
+  }, [alerts.loaded, evaluateAlertsNow, prices, alertMarketPrices, filings.feed, now])
   const pinned = Array.from(new Set(pins.filter((id): id is Asset => Object.hasOwn(assets, id))))
   const page = pages.at(-1)
   function push(next: Page) {
@@ -149,7 +208,9 @@ export function Home({ userId, username, pins, followed, onProfile, manage, onPi
   const openMarket = (section: Market, symbol: string) => push({ kind: 'market', section, symbol })
   const openStory = (story: Story) => push({ kind: 'story', story })
   const openItem = (item: Entry) =>
-    isStory(item) ? openStory(item) : push({ kind: 'event', filing: item })
+    isStory(item) ? openStory(item) : push({ kind: 'event', eventId: item.id, filing: item })
+  const openAlerts = () => push({ kind: 'alerts' })
+  const openAnalyst = () => push({ kind: 'analyst' })
   const save = (next: string[]) => onPins(next, 'symbols')
   async function pin(asset: Asset) {
     if (busy) return
@@ -165,6 +226,22 @@ export function Home({ userId, username, pins, followed, onProfile, manage, onPi
       setBusy(false)
     }
   }
+  if (page?.kind === 'analyst') return <AnalystHub pins={pinned} followed={followed} back={back} />
+  if (page?.kind === 'alerts')
+    return (
+      <AlertCenter
+        alerts={alerts}
+        coinPrices={prices}
+        marketPrices={alertMarketPrices}
+        now={now}
+        refreshing={crypto.loading || filings.loading || usdAlerts.loading}
+        onRefresh={refresh}
+        back={back}
+        onOpenCoin={openCoin}
+        onOpenMarket={openMarket}
+        onOpenEvent={(eventId) => push({ kind: 'event', eventId })}
+      />
+    )
   if (page?.kind === 'market')
     return (
       <Instrument
@@ -176,6 +253,8 @@ export function Home({ userId, username, pins, followed, onProfile, manage, onPi
         followed={followed}
         save={save}
         theses={theses}
+        alerts={alerts}
+        onOpenAlerts={openAlerts}
         back={back}
       />
     )
@@ -184,13 +263,13 @@ export function Home({ userId, username, pins, followed, onProfile, manage, onPi
   if (page?.kind === 'event')
     return (
       <EventDetail
-        key={page.filing.id}
-        eventId={page.filing.id}
+        key={page.eventId}
+        eventId={page.eventId}
         username={username}
         initial={page.filing}
         back={back}
         onSelectEvent={(filing) =>
-          navigate((prev) => [...prev.slice(0, -1), { kind: 'event', filing }])
+          navigate((prev) => [...prev.slice(0, -1), { kind: 'event', eventId: filing.id, filing }])
         }
         onOpenStock={(symbol) => openMarket('USD', symbol)}
       />
@@ -284,6 +363,16 @@ export function Home({ userId, username, pins, followed, onProfile, manage, onPi
           </View>
         ) : null}
         <AnalystPanel assetId={asset} label={assets[asset].symbol} />
+        <AlertSection
+          assetKind="coin"
+          assetId={asset}
+          symbol={assets[asset].symbol}
+          currency="USD"
+          currentPrice={selected?.price ?? null}
+          stale={!selected || stalePrice(selected, now)}
+          alerts={alerts}
+          onOpenCenter={openAlerts}
+        />
         <ThesisSection
           assetKind="coin"
           assetId={asset}
@@ -324,6 +413,15 @@ export function Home({ userId, username, pins, followed, onProfile, manage, onPi
             )}
           </Pressable>
           <Pressable
+            accessibilityLabel="Ticker AI research"
+            accessibilityRole="button"
+            onPress={openAnalyst}
+            style={[s.icon, { borderColor: c.accent }]}
+          >
+            <Sparkles size={18} color={c.accent} />
+          </Pressable>
+          <AlertBellButton unreadCount={alerts.unreadCount} onPress={openAlerts} />
+          <Pressable
             accessibilityLabel="Your profile"
             accessibilityRole="button"
             onPress={onProfile}
@@ -348,6 +446,8 @@ export function Home({ userId, username, pins, followed, onProfile, manage, onPi
         now={now}
         showTrend={showTrend}
         theses={theses}
+        alerts={alerts}
+        onOpenAlerts={openAlerts}
       />
     )
   if (tab === 'Portfolio')

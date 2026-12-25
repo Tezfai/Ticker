@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { parseFactCheckResponse, parseResearchResponse, topicContext } from '../src/analyst'
+import {
+  parseCommunitySummary,
+  parseFactCheckResponse,
+  parseResearchResponse,
+  parseThesisCheck,
+  topicContext,
+} from '../src/analyst'
 
 test('mobile analyst parsers sanitize citation URLs and drop uncited factual claims', () => {
   const research = parseResearchResponse({
@@ -64,4 +70,52 @@ test('mobile analyst parsers sanitize citation URLs and drop uncited factual cla
   assert.deepEqual(topicContext('coin:bitcoin'), { assetId: 'bitcoin' })
   assert.deepEqual(topicContext('event:0000320193-26-000004'), { eventId: '0000320193-26-000004' })
   assert.deepEqual(topicContext('news:abcdef'), {})
+
+  const comm = parseCommunitySummary({
+    runId: 'run-3',
+    asOf: '2026-12-25T10:00:00Z',
+    engine: 'openai',
+    model: 'gpt-4.1-mini',
+    cached: false,
+    latencyMs: 950,
+    sourceSetHash: 'h1',
+    subject: { kind: 'stock', id: 'AAPL', label: 'AAPL (Apple)' },
+    commentCount: 2,
+    participantCount: 2,
+    overview: 'Debate on margins.',
+    bullishCase: [{ point: 'Margins strong', authors: ['alice'], citationIds: ['C1', 'BAD'] }],
+    bearishCase: [{ point: 'Multiple high', authors: ['bob'], citationIds: [] }],
+    contestedClaims: [
+      { claim: 'Margin > 45%', status: 'Supported', authors: ['alice'], citationIds: ['C1'] },
+    ],
+    unansweredQuestions: ['Next quarter CapEx?'],
+    citations: [{ id: 'C1', label: 'SEC 10-K', source: 'SEC EDGAR', asOf: '2026-11-01' }],
+    disclaimer: 'Not advice.',
+  })
+  assert.deepEqual(comm.bullishCase[0].citationIds, ['C1'])
+  assert.equal(comm.contestedClaims.length, 1)
+
+  const thesis = parseThesisCheck({
+    runId: 'run-4',
+    asOf: '2026-12-25T10:00:00Z',
+    engine: 'openai',
+    model: 'gpt-4.1-mini',
+    cached: false,
+    latencyMs: 1100,
+    sourceSetHash: 'h2',
+    verdict: 'supports',
+    invalidationStatus: 'intact',
+    summary: 'Thesis remains supported.',
+    signals: [
+      { stance: 'supports', text: 'Valid cited signal', isNew: true, citationIds: ['C1', 'BAD'] },
+      { stance: 'weakens', text: 'Uncited signal must drop', isNew: false, citationIds: ['BAD'] },
+    ],
+    calculations: [
+      { label: 'Move vs. entry', value: '+8.50%', detail: '$200 -> $217', citationId: 'C1' },
+    ],
+    citations: [{ id: 'C1', label: 'Quote', source: 'Finnhub', asOf: '2026-12-25T09:59:00Z' }],
+    watchNext: ['Next 10-Q'],
+  })
+  assert.equal(thesis.signals.length, 1)
+  assert.deepEqual(thesis.signals[0].citationIds, ['C1'])
 })

@@ -5,7 +5,7 @@ export const catalog = { USD: Object.fromEntries(companies), CAD: markets.Canada
 export const sources = { USD: 'Finnhub', CAD: 'Alpha Vantage', FX: 'Bank of Canada' }
 export type Market = keyof typeof catalog
 export const marketNames = { USD: 'US stocks', CAD: 'Canadian stocks', FX: 'Exchange rates' }
-type MarketPrice = {
+export type MarketPrice = {
   symbol: string
   price: number
   at: string

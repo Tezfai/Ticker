@@ -5,6 +5,7 @@ import SlidersHorizontal from 'lucide-react-native/icons/sliders-horizontal'
 import Star from 'lucide-react-native/icons/star'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { ActivityIndicator, Pressable, Text, View } from 'react-native'
+import { AlertSection, type AlertsHandle } from './alerts-ui'
 import { AnalystPanel } from './analyst-ui'
 import { apiOrigin } from './api'
 import { axisDates, formatChartValue, formatShortDate } from './chart'
@@ -252,7 +253,12 @@ export function Instrument({
   followed,
   save,
   theses,
-}: Pick<MarketProps, 'username' | 'now' | 'followed' | 'save' | 'theses'> & {
+  alerts,
+  onOpenAlerts,
+}: Pick<
+  MarketProps,
+  'username' | 'now' | 'followed' | 'save' | 'theses' | 'alerts' | 'onOpenAlerts'
+> & {
   symbol: string
   section: Market
   back: () => void
@@ -316,6 +322,30 @@ export function Instrument({
   const last = details?.history.at(-1)
   const quote = details?.quote
   const facts = details?.annual
+  const evaluateAlertsNow = alerts?.evaluate
+  useEffect(() => {
+    if (!evaluateAlertsNow) return
+    const liveAt = quote?.at ?? last?.date
+    const liveValue = quote?.price ?? last?.close
+    const marketMap =
+      liveValue && liveAt
+        ? {
+            [section]: new Map([
+              [
+                symbol,
+                {
+                  symbol,
+                  price: liveValue,
+                  at: liveAt,
+                  change: quote?.change ?? null,
+                },
+              ],
+            ]),
+          }
+        : undefined
+    if (!marketMap && !events?.items.length) return
+    void evaluateAlertsNow({ marketPrices: marketMap, filings: events?.items }, now)
+  }, [evaluateAlertsNow, section, symbol, quote, last, events, now])
   const fx = section === 'FX'
   const title = (catalog[section] as Record<string, string>)[symbol]
   const [linkError, warn] = useState(false)
@@ -565,6 +595,18 @@ export function Instrument({
       ) : null}
       {linkError ? <Notice message="Couldn’t open the source." /> : null}
       <AnalystPanel symbol={symbol} label={ticker} />
+      {alerts ? (
+        <AlertSection
+          assetKind={section}
+          assetId={symbol}
+          symbol={ticker}
+          currency={section === 'USD' ? 'USD' : 'CAD'}
+          currentPrice={quote?.price ?? last?.close ?? null}
+          stale={quote ? marketStale(quote.at, now) : !last || marketStale(last.date, now)}
+          alerts={alerts}
+          onOpenCenter={onOpenAlerts}
+        />
+      ) : null}
       {theses ? (
         <ThesisSection
           assetKind={section}
@@ -592,6 +634,8 @@ type MarketProps = {
   now: number
   showTrend: boolean
   theses?: ThesesHandle
+  alerts?: AlertsHandle
+  onOpenAlerts?: () => void
 }
 
 export function EditMarketPins({
@@ -696,6 +740,8 @@ export function Markets({
   now,
   showTrend,
   theses,
+  alerts,
+  onOpenAlerts,
 }: MarketProps) {
   const c = useColors()
   const [market, pick] = useState<Market>('USD')
@@ -708,6 +754,11 @@ export function Markets({
   const { data, loading: pending, note } = usePreview(`markets/${market}`, parseList, attempt)
   const overview = useMarketSummary(settings && market === 'USD' && !selected && !editing)
   const prices = data?.market === market ? data.prices : undefined
+  const evaluateMarketAlerts = alerts?.evaluate
+  useEffect(() => {
+    if (!evaluateMarketAlerts || !prices) return
+    void evaluateMarketAlerts({ marketPrices: { [market]: prices } }, now)
+  }, [evaluateMarketAlerts, market, prices, now])
   const loading = pending || (!prices && !note)
   const count = marketRows(market, '', followed, true).length
   const fx = market === 'FX'
@@ -748,6 +799,8 @@ export function Markets({
         }}
         now={now}
         theses={theses}
+        alerts={alerts}
+        onOpenAlerts={onOpenAlerts}
         back={() => select('')}
       />
     )

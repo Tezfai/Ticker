@@ -1,11 +1,18 @@
 import ArrowDown from 'lucide-react-native/icons/arrow-down'
 import ArrowUp from 'lucide-react-native/icons/arrow-up'
 import CornerDownRight from 'lucide-react-native/icons/corner-down-right'
+import Sparkles from 'lucide-react-native/icons/sparkles'
 import Star from 'lucide-react-native/icons/star'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ActivityIndicator, Alert, Pressable, Text, View } from 'react-native'
-import { type FactCheckResponse, runFactCheck, topicContext } from './analyst'
-import { InlineClaimVerdict } from './analyst-ui'
+import {
+  type CommunitySummaryResponse,
+  type FactCheckResponse,
+  runCommunitySummary,
+  runFactCheck,
+  topicContext,
+} from './analyst'
+import { CommunitySummaryCard, InlineClaimVerdict } from './analyst-ui'
 import { apiOrigin } from './api'
 import { client } from './client'
 import {
@@ -59,8 +66,40 @@ export function Discussion({ topic, username }: { topic: string; username: strin
   const [checks, setChecks] = useState<
     Record<number, { loading: boolean; result?: FactCheckResponse; error?: string }>
   >({})
+  const [threadBrief, setThreadBrief] = useState<{
+    open: boolean
+    loading: boolean
+    result?: CommunitySummaryResponse
+    error?: string
+  }>({ open: false, loading: false })
   const generation = useRef(0)
   const locked = useRef(false)
+
+  async function summarizeThread() {
+    if (threadBrief.loading || !rows.length) return
+    const flattened = rows.flatMap((r) => [r, ...(r.replies ?? [])]).slice(0, 25)
+    setThreadBrief({ open: true, loading: true })
+    try {
+      const result = await runCommunitySummary(apiOrigin(), {
+        ...topicContext(topic),
+        comments: flattened.map((r) => ({
+          id: r.id,
+          username: r.username,
+          body: r.body,
+          disclosure: r.disclosure,
+          ups: r.ups,
+          downs: r.downs,
+        })),
+      })
+      setThreadBrief({ open: true, loading: false, result })
+    } catch {
+      setThreadBrief({
+        open: true,
+        loading: false,
+        error: 'Thread summary unavailable right now.',
+      })
+    }
+  }
 
   async function verifyComment(row: Comment) {
     if (checks[row.id]?.loading) return
@@ -313,12 +352,35 @@ export function Discussion({ topic, username }: { topic: string; username: strin
 
   return (
     <View style={{ gap: 14 }}>
-      <View style={[s.row, { justifyContent: 'space-between' }]}>
+      <View style={[s.row, { justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }]}>
         <Text accessibilityRole="header" style={{ color: c.ink, fontSize: 21, fontWeight: '600' }}>
           Discussion
         </Text>
-        <Link label="Refresh" onPress={() => void load()} disabled={busy || loading} />
+        <View style={[s.row, { gap: 12 }]}>
+          {rows.length > 0 ? (
+            <Pressable
+              accessibilityRole="button"
+              disabled={threadBrief.loading || loading}
+              onPress={() => void summarizeThread()}
+              style={[s.row, { gap: 5, minHeight: 36 }]}
+            >
+              <Sparkles size={15} color={c.accent} />
+              <Text style={{ fontSize: 14, fontWeight: '600', color: c.accent }}>
+                {threadBrief.result ? 'Refresh brief' : 'AI Brief'}
+              </Text>
+            </Pressable>
+          ) : null}
+          <Link label="Refresh" onPress={() => void load()} disabled={busy || loading} />
+        </View>
       </View>
+      {threadBrief.open ? (
+        <CommunitySummaryCard
+          summary={threadBrief.result}
+          loading={threadBrief.loading}
+          error={threadBrief.error}
+          onClose={() => setThreadBrief((prev) => ({ ...prev, open: false }))}
+        />
+      ) : null}
       {replyTo ? (
         <View
           style={[

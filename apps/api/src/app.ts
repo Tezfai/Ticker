@@ -6,12 +6,22 @@ import { eventReaction, type FeedSource, issuers } from './filings.js'
 import { MarketCooldown, type PrivateMarket } from './market.js'
 import type { NewsSource } from './news.js'
 import { boards, instruments, type ResearchSource } from './research.js'
+import type { ScreenerService } from './screener.js'
 
 const researchQueryBody = z.object({
   question: z.string().trim().min(3).max(400),
   symbol: z.string().trim().max(24).optional(),
   assetId: z.string().trim().max(80).optional(),
   eventId: z.string().trim().max(30).optional(),
+  history: z
+    .array(
+      z.object({
+        question: z.string().trim().min(1).max(200),
+        summary: z.string().trim().min(1).max(300),
+      }),
+    )
+    .max(4)
+    .optional(),
 })
 
 const factCheckBody = z.object({
@@ -21,6 +31,65 @@ const factCheckBody = z.object({
   eventId: z.string().trim().max(30).optional(),
 })
 
+const communitySummaryBody = z.object({
+  symbol: z.string().trim().max(24).optional(),
+  assetId: z.string().trim().max(80).optional(),
+  eventId: z.string().trim().max(30).optional(),
+  comments: z
+    .array(
+      z.object({
+        id: z.number().int().positive(),
+        username: z.string().trim().min(1).max(40),
+        body: z.string().trim().min(1).max(800),
+        disclosure: z.enum(['long', 'short', 'none', 'undisclosed']).optional(),
+        ups: z.number().int().min(0).optional(),
+        downs: z.number().int().min(0).optional(),
+      }),
+    )
+    .min(1)
+    .max(25),
+})
+
+const thesisCheckBody = z.object({
+  assetKind: z.enum(['coin', 'USD', 'CAD', 'FX']),
+  assetId: z.string().trim().min(1).max(80),
+  symbol: z.string().trim().min(1).max(24),
+  direction: z.enum(['bullish', 'bearish', 'neutral']),
+  summary: z.string().trim().min(5).max(500),
+  invalidation: z.string().trim().min(3).max(300),
+  catalysts: z.string().trim().max(300).optional(),
+  entryPrice: z.number().finite().positive(),
+  targetPrice: z.number().finite().positive().nullable().optional(),
+  createdAt: z.string().trim().min(10).max(40),
+})
+
+const screenerBriefBody = z.object({
+  screenTitle: z.string().trim().min(2).max(80),
+  criteria: z.string().trim().min(2).max(220),
+  candidates: z
+    .array(
+      z.object({
+        symbol: z.string().trim().min(1).max(20),
+        name: z.string().trim().min(1).max(80),
+        assetKind: z.enum(['USD', 'coin']),
+        price: z.string().trim().min(1).max(30),
+        changePct: z.string().trim().max(20).optional(),
+        metrics: z
+          .array(
+            z.object({
+              label: z.string().trim().min(1).max(40),
+              value: z.string().trim().min(1).max(40),
+            }),
+          )
+          .max(5),
+        asOf: z.string().trim().max(40).optional(),
+        url: z.string().trim().max(240).optional(),
+      }),
+    )
+    .min(1)
+    .max(6),
+})
+
 export function createApi(
   feed?: FeedSource,
   market?: PrivateMarket,
@@ -28,6 +97,7 @@ export function createApi(
   news?: NewsSource,
   research?: ResearchSource,
   analyst?: AnalystService,
+  screener?: ScreenerService,
 ) {
   const api = Fastify()
   api.get<{ Params: { market: string } }>('/v1/markets/:market', async (request, reply) => {
@@ -147,6 +217,48 @@ export function createApi(
     if (!parsed.success) return reply.code(400).send({ error: 'invalid_request' })
     try {
       return await analyst.factCheck(parsed.data)
+    } catch {
+      return reply.code(503).send({ error: 'analyst_unavailable' })
+    }
+  })
+  api.post('/v1/ai/community-summary', async (request, reply) => {
+    reply.header('Cache-Control', 'private, no-store')
+    if (!analyst) return reply.code(404).send({ error: 'analyst_disabled' })
+    const parsed = communitySummaryBody.safeParse(request.body)
+    if (!parsed.success) return reply.code(400).send({ error: 'invalid_request' })
+    try {
+      return await analyst.summarizeCommunity(parsed.data)
+    } catch {
+      return reply.code(503).send({ error: 'analyst_unavailable' })
+    }
+  })
+  api.post('/v1/ai/thesis-check', async (request, reply) => {
+    reply.header('Cache-Control', 'private, no-store')
+    if (!analyst) return reply.code(404).send({ error: 'analyst_disabled' })
+    const parsed = thesisCheckBody.safeParse(request.body)
+    if (!parsed.success) return reply.code(400).send({ error: 'invalid_request' })
+    try {
+      return await analyst.checkThesis(parsed.data)
+    } catch {
+      return reply.code(503).send({ error: 'analyst_unavailable' })
+    }
+  })
+  api.get('/v1/screener', async (_request, reply) => {
+    reply.header('Cache-Control', 'private, no-store')
+    if (!screener) return reply.code(404).send({ error: 'screener_disabled' })
+    try {
+      return await screener.snapshot()
+    } catch {
+      return reply.code(503).send({ error: 'screener_unavailable' })
+    }
+  })
+  api.post('/v1/ai/screener-brief', async (request, reply) => {
+    reply.header('Cache-Control', 'private, no-store')
+    if (!analyst) return reply.code(404).send({ error: 'analyst_disabled' })
+    const parsed = screenerBriefBody.safeParse(request.body)
+    if (!parsed.success) return reply.code(400).send({ error: 'invalid_request' })
+    try {
+      return await analyst.explainScreener(parsed.data)
     } catch {
       return reply.code(503).send({ error: 'analyst_unavailable' })
     }

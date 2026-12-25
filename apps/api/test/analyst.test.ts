@@ -4,10 +4,12 @@ import {
   createAnalyst,
   isAdviceRequest,
   isForecastClaim,
+  resolveEntities,
   resolveEntity,
   validateGroundedClaims,
 } from '../src/analyst.js'
 import { createApi } from '../src/app.js'
+import { config } from '../src/config.js'
 import { createResearch } from '../src/research.js'
 
 const now = Date.parse('2026-12-24T18:00:00Z')
@@ -255,4 +257,208 @@ test('F-10 fact-check verifies numeric SEC claims deterministically and classifi
     ).statusCode,
     404,
   )
+})
+
+test('multi-entity comparison, lowercase OpenAI env key, F-11 community summary, and F-17 thesis check', async (t) => {
+  // Lowercase openai_api_key and gemini_api_key are accepted cleanly in config.
+  const cfg = config({ openai_api_key: 'sk-fixture-lower' })
+  assert.equal(cfg.openai_api_key, 'sk-fixture-lower')
+
+  const pair = resolveEntities({ text: 'Compare $AAPL vs $MSFT margins and FCF' })
+  assert.deepEqual(
+    pair.map((p) => p.id),
+    ['AAPL', 'MSFT'],
+  )
+
+  let llmCalls = 0
+  const research = makeFixtureResearch()
+  const analyst = createAnalyst({
+    config: { openaiKey: 'sk-fixture-secret', openaiModel: 'gpt-4.1-mini' },
+    research,
+    clock: () => now,
+    fetcher: async (url, init) => {
+      llmCalls++
+      assert.equal(String(url), 'https://api.openai.com/v1/chat/completions')
+      const body = JSON.parse(String(init?.body ?? '{}')) as { messages: { content: string }[] }
+      const sys = body.messages[0]?.content ?? ''
+      if (sys.includes('community intelligence')) {
+        return Response.json({
+          choices: [
+            {
+              message: {
+                content: JSON.stringify({
+                  overview: 'Members debate Apple margin durability vs valuation.',
+                  bullishCase: [
+                    {
+                      point: 'Services growth expands gross margin.',
+                      authors: ['alice', 'ghost_user'],
+                      citationIds: ['C2', 'FAKE'],
+                    },
+                  ],
+                  bearishCase: [
+                    {
+                      point: 'Hardware cycle risks multiple compression.',
+                      authors: ['bob'],
+                      citationIds: ['C1'],
+                    },
+                  ],
+                  contestedClaims: [
+                    {
+                      claim: 'Gross margin is above 45%',
+                      status: 'Supported by FY2026 10-K (46.0%)',
+                      authors: ['alice'],
+                      citationIds: ['C2'],
+                    },
+                  ],
+                  unansweredQuestions: ['How will CapEx trend next year?'],
+                }),
+              },
+            },
+          ],
+        })
+      }
+      if (sys.includes('thesis evidence monitor')) {
+        return Response.json({
+          choices: [
+            {
+              message: {
+                content: JSON.stringify({
+                  verdict: 'supports',
+                  invalidationStatus: 'intact',
+                  summary:
+                    'Latest price and 46% gross margin remain aligned with the bullish thesis.',
+                  signals: [
+                    {
+                      stance: 'supports',
+                      text: 'AAPL trades +10.00% above the $200 entry anchor.',
+                      isNew: true,
+                      citationIds: ['C1', 'FAKE'],
+                    },
+                    {
+                      stance: 'weakens',
+                      text: 'Uncited hallucinated signal must be dropped',
+                      isNew: true,
+                      citationIds: ['FAKE'],
+                    },
+                  ],
+                  watchNext: ['Next quarterly gross margin disclosure'],
+                }),
+              },
+            },
+          ],
+        })
+      }
+      return Response.json({
+        choices: [
+          {
+            message: {
+              content: JSON.stringify({
+                summary: 'Side-by-side comparison grounded in audited SEC figures.',
+                claims: [
+                  {
+                    type: 'fact',
+                    text: 'AAPL reported $400.0B annual revenue.',
+                    citationIds: ['C2'],
+                  },
+                ],
+              }),
+            },
+          },
+        ],
+      })
+    },
+  })
+  const api = createApi(undefined, undefined, undefined, undefined, research, analyst)
+  t.after(() => api.close())
+
+  // Multi-asset comparison merges both symbols into one grounded response.
+  const cmp = await api.inject({
+    method: 'POST',
+    url: '/v1/ai/research',
+    payload: {
+      question: 'Compare AAPL vs MSFT margins',
+      history: [{ question: 'Check AAPL', summary: 'AAPL revenue was $400B.' }],
+    },
+  })
+  assert.equal(cmp.statusCode, 200)
+  assert.equal(cmp.json().subject.label, 'AAPL vs MSFT')
+  assert.equal(cmp.json().engine, 'openai')
+  assert.doesNotMatch(cmp.body, /sk-fixture-secret/)
+
+  // F-11 Community summary strips hallucinated handles & citations and caches repeat calls.
+  const commPayload = {
+    symbol: 'AAPL',
+    comments: [
+      {
+        id: 1,
+        username: 'alice',
+        body: 'Long AAPL, gross margin is 46%.',
+        disclosure: 'long',
+        ups: 5,
+      },
+      {
+        id: 2,
+        username: 'bob',
+        body: 'Valuation multiple looks stretched.',
+        disclosure: 'short',
+        ups: 2,
+      },
+    ],
+  }
+  const c1 = await api.inject({
+    method: 'POST',
+    url: '/v1/ai/community-summary',
+    payload: commPayload,
+  })
+  assert.equal(c1.statusCode, 200)
+  const comm = c1.json()
+  assert.equal(comm.engine, 'openai')
+  assert.equal(comm.commentCount, 2)
+  assert.equal(comm.participantCount, 2)
+  assert.deepEqual(comm.bullishCase[0].authors, ['alice'])
+  assert.deepEqual(comm.bullishCase[0].citationIds, ['C2'])
+
+  const callsBeforeCache = llmCalls
+  const c2 = await api.inject({
+    method: 'POST',
+    url: '/v1/ai/community-summary',
+    payload: commPayload,
+  })
+  assert.equal(c2.json().cached, true)
+  assert.equal(llmCalls, callsBeforeCache)
+
+  // F-17 Thesis check computes deterministic move/target gap, drops uncited signals, and caches.
+  const thesisPayload = {
+    assetKind: 'USD',
+    assetId: 'AAPL',
+    symbol: 'AAPL',
+    direction: 'bullish',
+    summary: 'Services mix keeps gross margin above 45%.',
+    invalidation: 'Gross margin drops below 43%',
+    entryPrice: 200,
+    targetPrice: 242,
+    createdAt: '2026-10-01T00:00:00Z',
+  }
+  const t1 = await api.inject({
+    method: 'POST',
+    url: '/v1/ai/thesis-check',
+    payload: thesisPayload,
+  })
+  assert.equal(t1.statusCode, 200)
+  const thesisRes = t1.json()
+  assert.equal(thesisRes.verdict, 'supports')
+  assert.equal(thesisRes.invalidationStatus, 'intact')
+  assert.equal(thesisRes.signals.length, 1)
+  assert.deepEqual(thesisRes.signals[0].citationIds, ['C1'])
+  assert.equal(thesisRes.calculations[0].label, 'Move vs. entry')
+  assert.equal(thesisRes.calculations[0].value, '+10.00%')
+  assert.equal(thesisRes.calculations[1].label, 'Gap to target')
+  assert.equal(thesisRes.calculations[1].value, '+10.00%')
+
+  const t2 = await api.inject({
+    method: 'POST',
+    url: '/v1/ai/thesis-check',
+    payload: thesisPayload,
+  })
+  assert.equal(t2.json().cached, true)
 })
