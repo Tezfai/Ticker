@@ -25,6 +25,7 @@ import {
   removeComment,
   updateReaction,
 } from './community'
+import { trackUsage } from './metrics-ui'
 import { Button, Field, Link, Notice, s, useColors } from './ui'
 
 const buttons = [
@@ -91,6 +92,7 @@ export function Discussion({ topic, username }: { topic: string; username: strin
           downs: r.downs,
         })),
       })
+      trackUsage('communityBriefs')
       setThreadBrief({ open: true, loading: false, result })
     } catch {
       setThreadBrief({
@@ -109,6 +111,7 @@ export function Discussion({ topic, username }: { topic: string; username: strin
         claim: row.body,
         ...topicContext(topic),
       })
+      trackUsage('factChecks')
       setChecks((prev) => ({ ...prev, [row.id]: { loading: false, result } }))
     } catch {
       setChecks((prev) => ({

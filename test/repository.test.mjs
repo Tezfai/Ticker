@@ -41,18 +41,41 @@ test('private files and generated output are excluded at all workspace depths', 
     'apps/mobile/android/build.gradle',
     'login.har',
     '.vscode/settings.json',
-    'AGENTS.md',
-    'ARCHITECHTURE_GUIDE.md',
-    'DECISIONS.md',
-    'JOURNAL.md',
-    'KNOWN_ISSUES.md',
-    'MARKET_DATA.md',
-    'RESEARCH.md',
-    'ROADMAP.md',
-    'STATUS.md',
+    'PLAN.md',
+    'docs/journal.md',
+    'apps/api/notes.md',
+    'apps/mobile/README.md',
   ]
   const ignored = git('check-ignore', '--no-index', '--', ...paths)
   assert.deepEqual(ignored.split(/\r?\n/), paths)
+})
+
+test('only the four public documents are in Git, now and in every earlier commit', () => {
+  const allowed = ['ARCHITECTURE.md', 'DESIGN.md', 'README.md', 'TESTING.md']
+  const documents = ['--', '*.md', '*.mdx', '*.doc', '*.docx', '*.pdf']
+  assert.deepEqual(git('ls-files', ...documents).split(/\r?\n/), allowed)
+  const ever = git('log', '--all', '--format=', '--name-only', ...documents).split(/\r?\n/)
+  assert.deepEqual([...new Set(ever.filter(Boolean))].sort(), allowed)
+})
+
+test('files that can be committed name no personal mailbox, user folder or home address', () => {
+  // Includes new files that are not ignored, so a leak is caught before it is committed.
+  const search = (pattern, ...paths) => {
+    try {
+      return git('grep', '--untracked', '-InE', pattern, '--', ...paths)
+    } catch (error) {
+      // git grep exits with 1 when nothing matches.
+      if (error.status === 1) return ''
+      throw error
+    }
+  }
+  const mailbox = '@(gmail|googlemail|outlook|hotmail|live|yahoo|icloud|proton|protonmail)[.]'
+  assert.equal(
+    search(`[[:alnum:]]${mailbox}|[A-Za-z]:[\\/]+Users[\\/]|/(Users|home)/[a-z]`, '.'),
+    '',
+  )
+  const home = '(^|[^0-9.])(10|192[.]168|172[.](1[6-9]|2[0-9]|3[01]))[.][0-9]+[.][0-9]+'
+  assert.equal(search(home, '*.md', '*.json', '.env.example', ':!package-lock.json'), '')
 })
 
 test('templates, lockfiles and source paths remain visible to Git', () => {

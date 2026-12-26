@@ -12,6 +12,7 @@ import { client, logOut } from './client'
 import type { BlockedMember } from './community'
 import { type Asset, assets, coinSearch, ids } from './crypto'
 import { Home } from './crypto-home'
+import { ResearchMetricsCard, setActiveUsageUser } from './metrics-ui'
 import {
   blankProfile,
   experience,
@@ -443,6 +444,10 @@ export function Account({ user }: { user: Member }) {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [home, setHome] = useState(true)
+  useEffect(() => {
+    setActiveUsageUser(user.id)
+    return () => setActiveUsageUser(null)
+  }, [user.id])
   // biome-ignore lint/correctness/useExhaustiveDependencies: reload retries the failed request
   useEffect(() => {
     let active = true
@@ -560,6 +565,10 @@ export function Account({ user }: { user: Member }) {
           <Text style={[s.small, { color: c.muted, flex: 1 }]}>{user.email || 'Signed in'}</Text>
         </View>
         <AccountabilityCard userId={user.id} />
+        <ResearchMetricsCard
+          userId={user.id}
+          watchlistSize={profile.coin_ids.length + profile.symbols.length}
+        />
         <BlockedMembers />
       </View>
       {error ? <Notice message={error} /> : null}

@@ -49,7 +49,70 @@ The mobile app builds crisp full-fidelity market paths and formatters in `apps/m
 - **Financials & Valuation Lab (F-16).** `apps/api/src/research.ts` extracts up to five chronological audited SEC `10-K`/`10-K/A` statements (including CapEx, cash, equity, gross/operating income, and diluted shares) from the existing `companyfacts` endpoint with zero extra provider requests, omitting conflicting values within an accession. `apps/mobile/src/valuation.ts` and `valuation-ui.tsx` compute deterministic margins, FCF, YoY growth, CAGR, live implied multiples (`Market cap`, `P/E`, `P/S`, `P/FCF`, `FCF yield`), and a 5-year Bear/Base/Bull/Custom DCF scenario model explicitly labeled as an illustrative forecast rather than a price target.
 - **Evidence-Grounded AI Suite (F-09, F-10, F-11 & F-17).** `apps/api/src/analyst.ts` exposes `POST /v1/ai/research` (including parallel two-asset comparisons and bounded 2-turn conversational follow-ups), `POST /v1/claims/fact-check`, `POST /v1/ai/community-summary` (F-11 thread bull/bear/contested-claim synthesis), and `POST /v1/ai/thesis-check` (F-17 thesis monitoring against fresh quotes and filings published since creation). Evidence retrieval runs in parallel against warm caches, deterministic finance tools compute all numbers outside the model, untrusted external text and comments are sanitized before prompting, and responses are coalesced and cached for 5 minutes keyed by `sourceSetHash`. Personalized buy/sell advice requests are refused locally with zero LLM tokens. Fast LLM synthesis (`gemini-2.5-flash` or `gpt-4.1-mini`, 12 s timeout, JSON output) validates every citation ID and participant handle against retrieved context, stripping uncited factual claims/signals and failing closed to instant deterministic synthesis. `apps/mobile/src/analyst-ui.tsx` provides the header **Ticker AI** `<AnalystHub />`, contextual `<AnalystPanel />`, `<CommunitySummaryCard />` in `Discussion`, `<ThesisCheckCard />` in `ThesisSection`, and inline **Check claim** verdicts (`Supported`, `Contradicted`, `Mixed`, `Forecast`, `Not verifiable`).
 - **Watchlist Price & SEC Event Alerts (F-12).** `apps/mobile/src/alerts.ts` and `alerts-ui.tsx` evaluate deterministic `price_above`, `price_below`, and US-stock `sec_filing` rules strictly against fresh quotes (ignoring stale CoinGecko `>=15m` and market `>=7d` quotes) and filings published after `rule.createdAt`. Deliveries are deduplicated idempotently by `deliveryKey`, price rules auto-disable on trigger until explicitly re-armed (`rearmedCount++`), and state persists per account via chunked `SecureStore` (`sessionStore.ts`) with a matching owner-only Supabase schema ([20261225033000_alerts_f12.sql](supabase/migrations/20261225033000_alerts_f12.sql)) enforcing `unique (owner, delivery_key)` and zero direct table access.
-- **Deterministic Screener & AI Market Radar (F-15).** `apps/api/src/screener.ts` exposes `GET /v1/screener`, reusing the shared Finnhub quote cache, 6-hour SEC EDGAR XBRL `companyfacts` cache (warmed sequentially in the background within SEC fair-access limits without touching Alpha Vantage or Twelve Data budgets), and SEC event cache to return normalized per-company fundamentals, valuation multiples, and event counts. `apps/mobile/src/screener.ts` and `screener-ui.tsx` run deterministic presets (`High Margin`, `Value & FCF`, `Growth`, `SEC Catalysts`, `US Movers`, `Crypto Radar`) and custom numeric filters client-side inside **Search → Screener & Radar**, then optionally send only the narrowed top candidates (up to 5) to `POST /v1/ai/screener-brief` for citation-validated AI synthesis cached by `sourceSetHash`.
+- **Deterministic Screener & AI Market Radar (F-15).** `apps/api/src/screener.ts` exposes `GET /v1/screener`, reusing the shared Finnhub quote cache, 6-hour SEC EDGAR XBRL `companyfacts` cache (warmed sequentially in the background within SEC fair-access limits without touching Alpha Vantage or Twelve Data budgets), and SEC event cache to return normalized per-company fundamentals, valuation multiples, and event counts. `apps/mobile/src/screener.ts` and `screener-ui.tsx` run deterministic presets (`High Margin`, `Value & FCF`, `Growth`, `SEC Catalysts`, `US Movers`, `Crypto Radar`) and custom numeric filters client-side inside **Search → Screener**, then optionally send only the narrowed top candidates (up to 5) to `POST /v1/ai/screener-brief` for citation-validated AI synthesis cached by `sourceSetHash`.
+- **Research Profile & Live Telemetry (F-07).** `apps/api/src/metrics.ts` instruments every Fastify endpoint and AI orchestration run in bounded zero-PII ring buffers (200 samples per bucket) exposed via `GET /v1/metrics` (p50/p95 latencies, cache hit rate, LLM calls saved, citations issued, advice refusals, and hallucinated citation/handle/symbol blocks). `apps/mobile/src/metrics.ts` and `metrics-ui.tsx` compute multi-dimensional research profile dimensions (`Evidence rigor`, `Forecast calibration`, `Watchlist discipline`) and track account-scoped device-only usage counters in chunked `SecureStore` alongside the live API telemetry card in Profile. `scripts/benchmark.ts` (`npm run metrics`) provides a zero-credential reproducible benchmark, a 14-check AI grounding evaluation harness and the Quant Lab engine checks.
+
+## Quant Lab, flex bot and paper bot (F-19)
+
+`apps/api/src/quant/` holds a deterministic research engine, a tester for strategies that readers build, and a paper trading bot. It uses Kraken's public futures data without a key. There is no order endpoint, exchange account or language model in this code. Everything it saves goes to the ignored `private-data/trading-agent` folder.
+
+| Files | Job |
+| --- | --- |
+| `kraken.ts`, `collect.ts`, `history.ts`, `store.ts` | Read public quotes, funding and order books. Reduce five-minute records to what was known, and what could be traded, around each hour. Save them with fingerprints. |
+| `plan.ts`, `rules.ts` | Dates, coins, costs and limits, fixed before any result, and the three trading rules. |
+| `account.ts`, `replay.ts` | One paper account driven by events, the risk gate, and the loop that runs a rule over history. |
+| `verify.ts`, `controls.ts`, `judge.ts`, `stats.ts` | A second calculation of every result, tests on invented prices, and the verdict. |
+| `study.ts`, `report.ts` | The Bitcoin funding study, the saved report and the reviewer's exam. |
+| `signals.ts`, `flex.ts`, `appraise.ts` | The flex bot: the rules a reader can combine, the run over saved prices, and the checks on its result. |
+| `bot.ts`, `index.ts` | The live paper run and what the app receives. |
+
+**Data.** The history covers ten perpetual contracts, chosen by how much they traded in the month before the test begins. Two were delisted later and stay in, because dropping them would flatter the results. A decision at the top of an hour uses the last valid quote before it. The order then gets the first new quote from a five-minute record that starts at least five minutes later, at the average price a $1,000 order would have paid.
+
+**Costs.** Each side pays the exchange's 0.05% taker fee and the real spread. Fee, spread and slippage together never count for less than 0.10%. Funding is charged for the exact minutes a position is open.
+
+**Risk gate.** A trade may plan to lose at most 0.5% of the account. It is limited to $1,000 and to a tenth of the account, with five coins at once and no borrowing or shorting. New trades pause for the day after a 2% loss, shrink after falls of 5% and 10% from the high, and stop at 15%. A missing input always refuses the trade. Exits are never blocked.
+
+**Evidence.** The dates are split 60/20/20 before looking for signals. Every rule is registered in an append-only ledger before it is scored. A rule must pass six checks:
+
+1. No use of future data, and a second calculation that agrees.
+2. At least 100 trades.
+3. Never down 15% from a high.
+4. A profit after costs.
+5. A higher return than holding the same coins with the same average amount.
+6. An evidence score above 3.00. The bar goes higher once so many ideas have been tried that luck alone would be expected to reach it.
+
+Passing all six only earns a wait for review. The last fifth is sealed, `sync` leaves it out, and the exam opens once for a named reviewer who first reproduces the practice results from their own download. The software cannot tell whether that reviewer is independent, so it is up to the owner to choose one.
+
+**One engine.** The backtest and the live bot share the rules, the gate, the account and the fill code. A test runs both over the same prices and expects identical trades. A report stores a fingerprint of the data and of the code that decides results. When the code no longer matches, the app marks the report as out of date, and a run that is already active is halted for good.
+
+**Flex bot.** A strategy that a reader builds in the app runs over the same saved prices, costs and account code. Each rule becomes yes, no or unknown for every hour, using only what was known at that hour. A purchase happens when the buying rule turns true, not for as long as it stays true, so a stopped trade is not bought straight back. A test starts with a pretend $1,000, because the saved quotes price an order of that size. It only buys, never borrows, and never spends more than the account holds. The reader sets the size and the exits, so the lab's risk gate does not apply.
+
+Every result is calculated twice, and the API gives no answer when the two disagree. A strategy that traded then faces eight checks. The app shows the first one it fails as the reason to doubt it:
+
+1. A profit after costs.
+2. A higher return than holding the same coins with the same average amount.
+3. A profit without its best trade. That gain is divided out of the final value, because later trades were sized from the account it had grown.
+4. A profit in each half of the test.
+5. A profit when costs double.
+6. A profit in at least three of every four versions with one number changed. This is left out when no number can change.
+7. A better return than the same trades on random dates. A thousand versions keep the coins, sizes and holding times. Dates shortly before the real ones are left out, because those versions would own the very move that set off the trade. The strategy has to beat 95 in 100, and more with every idea the reader has tried.
+8. At least 100 trades.
+
+The flex bot reads practice prices only, and a file that reaches into the sealed part is refused. Tests run one after another, and a fourth is turned away until one finishes. The API writes no strategy to disk. It keeps the last 20 answers in memory. The phone keeps the last 20 tests and the number of ideas tried in account-specific SecureStore (`ticker.flex.<user>`). If the saved tests cannot be read, new ones are not written over them.
+
+**Paper bot.** The API checks prices 90 seconds after each hour and fills orders from the live order book. Its append-only log is the only record. Each change is written to disk before it counts, and the state is rebuilt from the log after a restart. An hour that was not checked within 30 minutes counts as missed and is never filled in afterwards. After more than two hours without a check, new trades wait for the user while exits keep working. Two servers sharing a folder cannot record the same event, because a write is refused when the log has changed size.
+
+Problems stay inside the bot. A log that cannot be read stops it without stopping the API, and it reads the file again every 30 seconds. A write that fails changes nothing and is tried again. When Kraken is slow, the page waits at most three seconds for live prices and then shows the last hourly check with its time.
+
+| Route | Purpose |
+| --- | --- |
+| `GET /v1/quant` | The latest report, the ledger, and whether the code still matches |
+| `GET /v1/quant/flex` | The coins, dates and costs a test can use |
+| `POST /v1/quant/flex` | Test one strategy. Accepted under the same address rule as the paper bot's commands. |
+| `GET /v1/quant/bot` | The paper run: value, positions, trades, activity and any problem |
+| `POST /v1/quant/bot` | `start`, `stop`, `allow`, `resume` or `end`. Accepted only from this computer or its home network, judged by the socket address. |
+
+The routes exist only in the personal preview. In the app, `quant.ts` and `flex.ts` reject an answer when any field is wrong, and `paper-ui.tsx` reads the bot every 30 seconds only while the lab is on screen.
 
 ## Core evidence constraints
 

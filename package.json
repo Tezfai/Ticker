@@ -13,10 +13,12 @@
   "scripts": {
     "check:cloud": "npm run check:cloud -w @ticker/api",
     "test": "tsx --test test/*.test.mjs apps/api/test/*.test.ts apps/mobile/test/*.test.ts",
-    "lint": "biome check apps package.json test",
-    "format": "biome check --write apps package.json test",
+    "lint": "biome check apps package.json scripts test",
+    "format": "biome check --write apps package.json scripts test",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "build": "npm run build --workspaces --if-present",
+    "metrics": "tsx scripts/benchmark.ts",
+    "quant": "tsx scripts/quant.ts",
     "api": "npm run dev -w @ticker/api",
     "mobile": "npm start -w @ticker/mobile"
   },

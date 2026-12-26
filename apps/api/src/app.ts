@@ -4,7 +4,12 @@ import type { AnalystService } from './analyst.js'
 import { CryptoPaused, type CryptoSource } from './crypto.js'
 import { eventReaction, type FeedSource, issuers } from './filings.js'
 import { MarketCooldown, type PrivateMarket } from './market.js'
+import { createMetrics, type MetricsService } from './metrics.js'
 import type { NewsSource } from './news.js'
+import { Busy } from './quant/appraise.js'
+import { Refused, runDays } from './quant/bot.js'
+import { strategy } from './quant/flex.js'
+import type { QuantService } from './quant/index.js'
 import { boards, instruments, type ResearchSource } from './research.js'
 import type { ScreenerService } from './screener.js'
 
@@ -90,6 +95,27 @@ const screenerBriefBody = z.object({
     .max(6),
 })
 
+const paperCommand = z.union([
+  z.strictObject({
+    action: z.literal('start'),
+    rule: z.enum(['breakout', 'rebound', 'shorts']),
+    days: z.literal(runDays),
+  }),
+  z.strictObject({ action: z.enum(['stop', 'allow', 'resume', 'end']) }),
+])
+
+const flexTest = z.strictObject({
+  strategy,
+  /** Different ideas tried so far on this phone. The bar for luck rises with it. */
+  ideas: z.number().int().min(1).max(100000),
+})
+
+/** This computer or its home network. Reads the socket, because headers can be forged. */
+export const isNearby = (address = '') =>
+  /^(?:::ffff:)?(?:127\.|10\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.)|^::1$|^f[cd]|^fe80:/i.test(
+    address,
+  )
+
 export function createApi(
   feed?: FeedSource,
   market?: PrivateMarket,
@@ -98,8 +124,24 @@ export function createApi(
   research?: ResearchSource,
   analyst?: AnalystService,
   screener?: ScreenerService,
+  metrics: MetricsService = createMetrics(),
+  quant?: QuantService,
 ) {
   const api = Fastify()
+  const requestStarts = new WeakMap<object, number>()
+  api.addHook('onRequest', async (request) => {
+    requestStarts.set(request, performance.now())
+  })
+  api.addHook('onResponse', async (request, reply) => {
+    const start = requestStarts.get(request)
+    const durationMs = start !== undefined ? performance.now() - start : 0
+    const pattern = request.routeOptions?.url || request.url.split('?')[0]
+    metrics.recordHttp(`${request.method} ${pattern}`, reply.statusCode, durationMs)
+  })
+  api.get('/v1/metrics', async (_request, reply) => {
+    reply.header('Cache-Control', 'private, no-store')
+    return metrics.snapshot()
+  })
   api.get<{ Params: { market: string } }>('/v1/markets/:market', async (request, reply) => {
     reply.header('Cache-Control', 'private, no-store')
     const board = boards.find((name) => name === request.params.market)
@@ -241,6 +283,63 @@ export function createApi(
       return await analyst.checkThesis(parsed.data)
     } catch {
       return reply.code(503).send({ error: 'analyst_unavailable' })
+    }
+  })
+  api.get('/v1/quant', async (_request, reply) => {
+    reply.header('Cache-Control', 'private, no-store')
+    if (!quant) return reply.code(404).send({ error: 'quant_disabled' })
+    try {
+      return quant.research()
+    } catch {
+      return reply.code(503).send({ error: 'quant_unavailable' })
+    }
+  })
+  api.get('/v1/quant/bot', async (_request, reply) => {
+    reply.header('Cache-Control', 'private, no-store')
+    if (!quant) return reply.code(404).send({ error: 'quant_disabled' })
+    try {
+      return await quant.bot.view()
+    } catch {
+      return reply.code(503).send({ error: 'quant_unavailable' })
+    }
+  })
+  api.post('/v1/quant/bot', async (request, reply) => {
+    reply.header('Cache-Control', 'private, no-store')
+    if (!quant || !isNearby(request.raw.socket.remoteAddress))
+      return reply.code(404).send({ error: 'quant_disabled' })
+    const parsed = paperCommand.safeParse(request.body)
+    if (!parsed.success) return reply.code(400).send({ error: 'invalid_request' })
+    try {
+      await quant.bot.command(parsed.data)
+      return await quant.bot.view()
+    } catch (error) {
+      if (error instanceof Refused)
+        return reply.code(409).send({ error: 'refused', message: error.message })
+      return reply.code(503).send({ error: 'quant_unavailable' })
+    }
+  })
+  api.get('/v1/quant/flex', async (_request, reply) => {
+    reply.header('Cache-Control', 'private, no-store')
+    if (!quant) return reply.code(404).send({ error: 'quant_disabled' })
+    try {
+      return quant.flex.info()
+    } catch {
+      return reply.code(503).send({ error: 'quant_unavailable' })
+    }
+  })
+  api.post('/v1/quant/flex', async (request, reply) => {
+    reply.header('Cache-Control', 'private, no-store')
+    if (!quant || !isNearby(request.raw.socket.remoteAddress))
+      return reply.code(404).send({ error: 'quant_disabled' })
+    const parsed = flexTest.safeParse(request.body)
+    if (!parsed.success) return reply.code(400).send({ error: 'invalid_request' })
+    try {
+      return await quant.flex.test(parsed.data.strategy, parsed.data.ideas)
+    } catch (error) {
+      if (error instanceof Refused)
+        return reply.code(409).send({ error: 'refused', message: error.message })
+      if (error instanceof Busy) return reply.code(429).send({ error: 'busy' })
+      return reply.code(503).send({ error: 'quant_unavailable' })
     }
   })
   api.get('/v1/screener', async (_request, reply) => {

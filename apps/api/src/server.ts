@@ -4,7 +4,9 @@ import { config } from './config.js'
 import { createCrypto } from './crypto.js'
 import { createFeed } from './filings.js'
 import { createMarket } from './market.js'
+import { createMetrics } from './metrics.js'
 import { createNews } from './news.js'
+import { createQuant } from './quant/index.js'
 import { createResearch } from './research.js'
 import { createScreener } from './screener.js'
 
@@ -45,6 +47,7 @@ const research = preview
       contact: SEC_CONTACT_EMAIL,
     })
   : undefined
+const metrics = createMetrics()
 const analyst = preview
   ? createAnalyst({
       config: {
@@ -57,11 +60,15 @@ const analyst = preview
       feed,
       crypto,
       news,
+      metrics,
     })
   : undefined
 const screener = research ? createScreener({ research, feed }) : undefined
-const api = createApi(feed, market, crypto, news, research, analyst, screener)
+const quant = preview ? createQuant({ say: console.log }) : undefined
+const api = createApi(feed, market, crypto, news, research, analyst, screener, metrics, quant)
 await api.listen({ host: HOST, port: PORT })
+// Only the server that owns the port may continue a paper run.
+quant?.bot.begin()
 console.log('Ticker API listening on port', PORT)
 if (preview) {
   console.log('Private market summary:', market ? 'one device enabled' : 'off')

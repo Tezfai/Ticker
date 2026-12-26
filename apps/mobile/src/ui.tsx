@@ -28,6 +28,7 @@ import {
   Text,
   TextInput,
   type TextInputProps,
+  useWindowDimensions,
   View,
 } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
@@ -38,7 +39,7 @@ export { day, night } from './colors'
 export const Theme = createContext({ colors: night, toggle: () => {} })
 export const useColors = () => useContext(Theme).colors
 
-export function Brand() {
+export function Brand({ markOnly = false }: { markOnly?: boolean }) {
   const c = useColors()
   return (
     <View style={[s.row, { gap: 8 }]} accessible accessibilityLabel="Ticker">
@@ -46,9 +47,14 @@ export function Brand() {
         <Path fill={c.accent} d="M5 4H32L29 10H2ZM12 13H20L13 28H5Z" />
         <Path fill={c.accent} opacity={0.58} d="M23 13H28L21 28H16Z" />
       </Svg>
-      <Text style={{ fontWeight: '700', fontSize: 26, letterSpacing: -1.25, color: c.ink }}>
-        Ticker
-      </Text>
+      {markOnly ? null : (
+        <Text
+          allowFontScaling={false}
+          style={{ fontWeight: '700', fontSize: 26, letterSpacing: -1.25, color: c.ink }}
+        >
+          Ticker
+        </Text>
+      )}
     </View>
   )
 }
@@ -96,6 +102,9 @@ export function Screen({
   center?: boolean
 }) {
   const c = useColors()
+  const { width } = useWindowDimensions()
+  // The main tabs put five buttons beside the logo, which leaves no room for its word on small phones.
+  const markOnly = !!actions && width < 384
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null)
   const restored = useRef(false)
   const [pulling, setPulling] = useState(false)
@@ -130,7 +139,7 @@ export function Screen({
               <ArrowLeft size={21} color={c.ink} />
             </Pressable>
           ) : (
-            <Brand />
+            <Brand markOnly={markOnly} />
           )}
           {progress ? (
             <View
@@ -164,7 +173,7 @@ export function Screen({
               <X size={20} color={c.ink} />
             </Pressable>
           ) : (
-            <View style={s.row}>
+            <View style={[s.row, { gap: 8 }]}>
               {actions}
               <ThemeSwitch />
             </View>

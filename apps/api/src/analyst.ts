@@ -4,6 +4,7 @@ import marketsCatalog from '@ticker/catalog/markets.json' with { type: 'json' }
 import { z } from 'zod'
 import type { CryptoSource } from './crypto.js'
 import { eventReaction, type FeedSource, issuers } from './filings.js'
+import type { MetricsService } from './metrics.js'
 import type { NewsSource } from './news.js'
 import { type AnnualStatement, instruments, type ResearchSource } from './research.js'
 
@@ -708,6 +709,7 @@ export function createAnalyst({
   feed,
   crypto,
   news,
+  metrics,
   fetcher = fetch,
   clock = Date.now,
 }: {
@@ -716,6 +718,7 @@ export function createAnalyst({
   feed?: FeedSource
   crypto?: CryptoSource
   news?: NewsSource
+  metrics?: MetricsService
   fetcher?: typeof fetch
   clock?: () => number
 }) {
@@ -1180,7 +1183,7 @@ export function createAnalyst({
 
     // Refuse personalized investment advice cleanly without burning LLM tokens.
     if (isAdviceRequest(question)) {
-      return {
+      const refused: ResearchResponse = {
         runId: randomUUID(),
         asOf,
         engine: 'deterministic',
@@ -1198,6 +1201,15 @@ export function createAnalyst({
           'Ask about audited SEC financials, recent filings, valuation multiples, or verifiable facts instead.',
         ],
       }
+      metrics?.recordAiRun({
+        engine: 'deterministic',
+        cached: false,
+        latencyMs: refused.latencyMs,
+        citationsCount: refused.citations.length,
+        adviceRefused: true,
+        savedLlmCall: true,
+      })
+      return refused
     }
 
     const histKey = priorTurns.length
@@ -1207,13 +1219,27 @@ export function createAnalyst({
     const hit = responseCache.get(cacheKey)
     if (hit && clock() < hit.expires) {
       const prev = hit.value as ResearchResponse
-      return { ...prev, cached: true, latencyMs: Math.max(1, clock() - started) }
+      const res = { ...prev, cached: true, latencyMs: Math.max(1, clock() - started) }
+      metrics?.recordAiRun({
+        engine: res.engine,
+        cached: true,
+        latencyMs: res.latencyMs,
+        citationsCount: res.citations.length,
+      })
+      return res
     }
 
     const existing = inflight.get(cacheKey)
     if (existing) {
       const res = (await existing) as ResearchResponse
-      return { ...res, cached: true, latencyMs: Math.max(1, clock() - started) }
+      const coalesced = { ...res, cached: true, latencyMs: Math.max(1, clock() - started) }
+      metrics?.recordAiRun({
+        engine: coalesced.engine,
+        cached: true,
+        latencyMs: coalesced.latencyMs,
+        citationsCount: coalesced.citations.length,
+      })
+      return coalesced
     }
 
     const work = (async (): Promise<ResearchResponse> => {
@@ -1240,6 +1266,10 @@ export function createAnalyst({
             const parsed = llmResearchSchema.safeParse(JSON.parse(llm.text))
             if (parsed.success) {
               const validatedClaims = validateGroundedClaims(parsed.data.claims, validIds)
+              const rawCiteRefs = parsed.data.claims.reduce(
+                (acc, c) => acc + c.citationIds.filter((id) => !validIds.has(id)).length,
+                0,
+              )
               const result: ResearchResponse = {
                 runId: randomUUID(),
                 asOf,
@@ -1258,6 +1288,13 @@ export function createAnalyst({
                   ...(parsed.data.uncertainties ?? []).map((u) => cleanUntrusted(u, 220)),
                 ].slice(0, 4),
               }
+              metrics?.recordAiRun({
+                engine: result.engine,
+                cached: false,
+                latencyMs: result.latencyMs,
+                citationsCount: result.citations.length,
+                blockedCitations: rawCiteRefs,
+              })
               saveCache(cacheKey, result)
               return result
             }
@@ -1294,6 +1331,12 @@ export function createAnalyst({
         citations: bundle.citations,
         uncertainties: uncertainties.slice(0, 4),
       }
+      metrics?.recordAiRun({
+        engine: 'deterministic',
+        cached: false,
+        latencyMs: deterministicResult.latencyMs,
+        citationsCount: deterministicResult.citations.length,
+      })
       saveCache(cacheKey, deterministicResult)
       return deterministicResult
     })()
@@ -1327,7 +1370,7 @@ export function createAnalyst({
     // Fast path 1: deterministic forecast / numeric verification (< 1 ms, zero LLM cost!).
     const det = deterministicClaimCheck(claim, bundle)
     if (det) {
-      return {
+      const fastCheck: FactCheckResponse = {
         runId: randomUUID(),
         asOf,
         engine: 'deterministic',
@@ -1342,13 +1385,28 @@ export function createAnalyst({
           ? bundle.citations.filter((c) => det.matchedIds.includes(c.id))
           : bundle.citations.slice(0, 3),
       }
+      metrics?.recordAiRun({
+        engine: 'deterministic',
+        cached: false,
+        latencyMs: fastCheck.latencyMs,
+        citationsCount: fastCheck.citations.length,
+        savedLlmCall: true,
+      })
+      return fastCheck
     }
 
     const cacheKey = `check:${bundle.subject.kind}:${bundle.subject.id}:${claim.toLowerCase()}:${bundle.sourceSetHash}`
     const hit = responseCache.get(cacheKey)
     if (hit && clock() < hit.expires) {
       const prev = hit.value as FactCheckResponse
-      return { ...prev, cached: true, latencyMs: Math.max(1, clock() - started) }
+      const res = { ...prev, cached: true, latencyMs: Math.max(1, clock() - started) }
+      metrics?.recordAiRun({
+        engine: res.engine,
+        cached: true,
+        latencyMs: res.latencyMs,
+        citationsCount: res.citations.length,
+      })
+      return res
     }
 
     const validIds = new Set(bundle.citations.map((c) => c.id))
@@ -1372,6 +1430,7 @@ export function createAnalyst({
           const parsed = llmFactCheckSchema.safeParse(JSON.parse(llm.text))
           if (parsed.success) {
             const matched = parsed.data.citationIds.filter((id) => validIds.has(id))
+            const blockedCitations = parsed.data.citationIds.length - matched.length
             const result: FactCheckResponse = {
               runId: randomUUID(),
               asOf,
@@ -1387,6 +1446,13 @@ export function createAnalyst({
                 ? bundle.citations.filter((c) => matched.includes(c.id))
                 : bundle.citations.slice(0, 3),
             }
+            metrics?.recordAiRun({
+              engine: result.engine,
+              cached: false,
+              latencyMs: result.latencyMs,
+              citationsCount: result.citations.length,
+              blockedCitations,
+            })
             saveCache(cacheKey, result)
             return result
           }
@@ -1461,12 +1527,26 @@ export function createAnalyst({
     const hit = responseCache.get(cacheKey)
     if (hit && clock() < hit.expires) {
       const prev = hit.value as CommunitySummaryResponse
-      return { ...prev, cached: true, latencyMs: Math.max(1, clock() - started) }
+      const res = { ...prev, cached: true, latencyMs: Math.max(1, clock() - started) }
+      metrics?.recordAiRun({
+        engine: res.engine,
+        cached: true,
+        latencyMs: res.latencyMs,
+        citationsCount: res.citations.length,
+      })
+      return res
     }
     const existing = inflight.get(cacheKey)
     if (existing) {
       const res = (await existing) as CommunitySummaryResponse
-      return { ...res, cached: true, latencyMs: Math.max(1, clock() - started) }
+      const coalesced = { ...res, cached: true, latencyMs: Math.max(1, clock() - started) }
+      metrics?.recordAiRun({
+        engine: coalesced.engine,
+        cached: true,
+        latencyMs: coalesced.latencyMs,
+        citationsCount: coalesced.citations.length,
+      })
+      return coalesced
     }
 
     const disclaimer =
@@ -1508,6 +1588,24 @@ export function createAnalyst({
           if (llm) {
             const parsed = llmCommunitySchema.safeParse(JSON.parse(llm.text))
             if (parsed.success) {
+              let blockedAuthors = 0
+              let blockedCitations = 0
+              const countBlocked = (authors: string[], cites: string[]) => {
+                for (const a of authors) {
+                  if (!validAuthors.has(cleanUntrusted(a, 36).replace(/^@/, '').toLowerCase())) {
+                    blockedAuthors += 1
+                  }
+                }
+                for (const cid of cites) {
+                  if (!validIds.has(cid)) blockedCitations += 1
+                }
+              }
+              for (const p of [...parsed.data.bullishCase, ...parsed.data.bearishCase]) {
+                countBlocked(p.authors, p.citationIds)
+              }
+              for (const c of parsed.data.contestedClaims) {
+                countBlocked(c.authors, c.citationIds)
+              }
               const result: CommunitySummaryResponse = {
                 runId: randomUUID(),
                 asOf,
@@ -1542,6 +1640,14 @@ export function createAnalyst({
                 citations: bundle.citations,
                 disclaimer,
               }
+              metrics?.recordAiRun({
+                engine: result.engine,
+                cached: false,
+                latencyMs: result.latencyMs,
+                citationsCount: result.citations.length,
+                blockedAuthors,
+                blockedCitations,
+              })
               saveCache(cacheKey, result)
               return result
             }
@@ -1671,12 +1777,26 @@ export function createAnalyst({
     const hit = responseCache.get(cacheKey)
     if (hit && clock() < hit.expires) {
       const prev = hit.value as ThesisCheckResponse
-      return { ...prev, cached: true, latencyMs: Math.max(1, clock() - started) }
+      const res = { ...prev, cached: true, latencyMs: Math.max(1, clock() - started) }
+      metrics?.recordAiRun({
+        engine: res.engine,
+        cached: true,
+        latencyMs: res.latencyMs,
+        citationsCount: res.citations.length,
+      })
+      return res
     }
     const existing = inflight.get(cacheKey)
     if (existing) {
       const res = (await existing) as ThesisCheckResponse
-      return { ...res, cached: true, latencyMs: Math.max(1, clock() - started) }
+      const coalesced = { ...res, cached: true, latencyMs: Math.max(1, clock() - started) }
+      metrics?.recordAiRun({
+        engine: coalesced.engine,
+        cached: true,
+        latencyMs: coalesced.latencyMs,
+        citationsCount: coalesced.citations.length,
+      })
+      return coalesced
     }
 
     const work = (async (): Promise<ThesisCheckResponse> => {
@@ -1708,6 +1828,10 @@ export function createAnalyst({
           if (llm) {
             const parsed = llmThesisCheckSchema.safeParse(JSON.parse(llm.text))
             if (parsed.success) {
+              const blockedCitations = parsed.data.signals.reduce(
+                (acc, sig) => acc + sig.citationIds.filter((id) => !validIds.has(id)).length,
+                0,
+              )
               const signals: ThesisSignal[] = parsed.data.signals
                 .map((sig) => ({
                   stance: sig.stance,
@@ -1736,6 +1860,13 @@ export function createAnalyst({
                   .filter((w) => w.length >= 6 && !/^C\d+$/.test(w))
                   .slice(0, 4),
               }
+              metrics?.recordAiRun({
+                engine: result.engine,
+                cached: false,
+                latencyMs: result.latencyMs,
+                citationsCount: result.citations.length,
+                blockedCitations,
+              })
               saveCache(cacheKey, result)
               return result
             }
@@ -1858,12 +1989,26 @@ export function createAnalyst({
     const hit = responseCache.get(cacheKey)
     if (hit && clock() < hit.expires) {
       const prev = hit.value as ScreenerBriefResponse
-      return { ...prev, cached: true, latencyMs: Math.max(1, clock() - started) }
+      const res = { ...prev, cached: true, latencyMs: Math.max(1, clock() - started) }
+      metrics?.recordAiRun({
+        engine: res.engine,
+        cached: true,
+        latencyMs: res.latencyMs,
+        citationsCount: res.citations.length,
+      })
+      return res
     }
     const existing = inflight.get(cacheKey)
     if (existing) {
       const res = (await existing) as ScreenerBriefResponse
-      return { ...res, cached: true, latencyMs: Math.max(1, clock() - started) }
+      const coalesced = { ...res, cached: true, latencyMs: Math.max(1, clock() - started) }
+      metrics?.recordAiRun({
+        engine: coalesced.engine,
+        cached: true,
+        latencyMs: coalesced.latencyMs,
+        citationsCount: coalesced.citations.length,
+      })
+      return coalesced
     }
 
     const disclaimer =
@@ -1895,6 +2040,13 @@ export function createAnalyst({
           if (llm) {
             const parsed = llmScreenerBriefSchema.safeParse(JSON.parse(llm.text))
             if (parsed.success) {
+              let blockedSymbols = 0
+              let blockedCitations = 0
+              for (const item of parsed.data.leaders) {
+                const sym = cleanUntrusted(item.symbol, 20).toUpperCase()
+                if (!validSymbols.has(sym)) blockedSymbols += 1
+                if (!validCiteIds.has(item.citationId)) blockedCitations += 1
+              }
               const leaders: ScreenerLeader[] = parsed.data.leaders
                 .map((item) => {
                   const sym = cleanUntrusted(item.symbol, 20).toUpperCase()
@@ -1936,6 +2088,14 @@ export function createAnalyst({
                 citations,
                 disclaimer,
               }
+              metrics?.recordAiRun({
+                engine: result.engine,
+                cached: false,
+                latencyMs: result.latencyMs,
+                citationsCount: result.citations.length,
+                blockedSymbols,
+                blockedCitations,
+              })
               saveCache(cacheKey, result)
               return result
             }

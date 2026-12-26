@@ -13,6 +13,7 @@ import { ScreenerPanel } from './screener-ui'
 import { Field, Link, Screen, s, useColors } from './ui'
 
 type Side = 'Gainers' | 'Losers'
+export type Finder = 'search' | 'screener' | 'quant'
 type Props = {
   prices: Map<Asset, Quote>
   now: number
@@ -29,13 +30,17 @@ type Props = {
   onQueryChange?: (value: string) => void
   side?: Side
   onSideChange?: (side: Side) => void
+  mode: Finder
+  onModeChange: (mode: Finder) => void
+  /** Content of the Quant Lab tab. */
+  lab: ReactNode
 }
 
 const heading = { fontSize: 21, letterSpacing: -0.45, fontWeight: '600' } as const
 const category = { Crypto: 'Coin', USD: 'US stock', CAD: 'CAD stock', FX: 'FX' }
 
 export function Discovery(props: Props) {
-  const [mode, setMode] = useState<'search' | 'screener'>('search')
+  const { mode } = props
   const [text, setText] = useState('')
   const query = props.query ?? text
   const search = (value: string) => {
@@ -61,7 +66,8 @@ export function Discovery(props: Props) {
         {(
           [
             ['search', 'Search'],
-            ['screener', 'Screener & Radar'],
+            ['screener', 'Screener'],
+            ['quant', 'Quant Lab'],
           ] as const
         ).map(([key, label]) => {
           const active = mode === key
@@ -70,7 +76,7 @@ export function Discovery(props: Props) {
               key={key}
               accessibilityRole="tab"
               accessibilityState={{ selected: active }}
-              onPress={() => setMode(key)}
+              onPress={() => props.onModeChange(key)}
               style={{
                 flex: 1,
                 minHeight: 42,
@@ -87,7 +93,9 @@ export function Discovery(props: Props) {
           )
         })}
       </View>
-      {mode === 'screener' ? (
+      {mode === 'quant' ? (
+        props.lab
+      ) : mode === 'screener' ? (
         <ScreenerPanel
           prices={props.prices}
           now={props.now}

@@ -26,7 +26,7 @@ import {
   when,
 } from './crypto'
 import { Attribution, Detail, usePreview, useRefresh } from './crypto-ui'
-import { Discovery } from './discovery-ui'
+import { Discovery, type Finder } from './discovery-ui'
 import { Discussion } from './discussion'
 import { EventDetail } from './event-ui'
 import type { Filing } from './feed'
@@ -42,6 +42,7 @@ import {
 import { parseNews, type Story } from './news'
 import { Portfolio } from './portfolio-ui'
 import { PriceCard } from './price-row'
+import { isLabPage, type LabPage, LabPanel, LabScreen, useLab } from './quant-ui'
 import { EditMarketPins, Instrument, Markets } from './research-ui'
 import { SortControl } from './sort-control'
 import { ThesisSection, useTheses } from './theses-ui'
@@ -69,6 +70,7 @@ type Page =
   | { kind: 'edit'; section: Market }
   | { kind: 'alerts' }
   | { kind: 'analyst' }
+  | LabPage
 
 function Navigation({ current, go }: { current: Tab; go: (tab: Tab) => void }) {
   const c = useColors()
@@ -132,6 +134,7 @@ export function Home({ userId, username, pins, followed, onProfile, manage, onPi
   const [query, search] = useState('')
   const [term, find] = useState('')
   const [side, setSide] = useState<'Gainers' | 'Losers'>()
+  const [finder, setFinder] = useState<Finder>('search')
   const [order, sort] = useState<MarketOrder>('default')
   const [shelf, chooseShelf] = useState<Shelf>('Coins')
   const [compact, setCompact] = useState(false)
@@ -196,6 +199,9 @@ export function Home({ userId, username, pins, followed, onProfile, manage, onPi
   }, [alerts.loaded, evaluateAlertsNow, prices, alertMarketPrices, filings.feed, now])
   const pinned = Array.from(new Set(pins.filter((id): id is Asset => Object.hasOwn(assets, id))))
   const page = pages.at(-1)
+  const labPage = isLabPage(page) ? page : undefined
+  const labShown = page ? !!labPage : tab === 'Search' && finder === 'quant'
+  const lab = useLab(userId, attempt, labShown, labPage)
   function push(next: Page) {
     warn('')
     navigate((prev) => [...prev, next])
@@ -226,6 +232,8 @@ export function Home({ userId, username, pins, followed, onProfile, manage, onPi
       setBusy(false)
     }
   }
+  if (labPage)
+    return <LabScreen page={labPage} lab={lab} back={back} open={push} refresh={refresh} />
   if (page?.kind === 'analyst') return <AnalystHub pins={pinned} followed={followed} back={back} />
   if (page?.kind === 'alerts')
     return (
@@ -467,11 +475,14 @@ export function Home({ userId, username, pins, followed, onProfile, manage, onPi
         openMarket={openMarket}
         openStory={openStory}
         frame={frame}
-        loading={crypto.loading || news.loading}
+        loading={finder === 'quant' ? lab.research.loading : crypto.loading || news.loading}
         query={term}
         onQueryChange={find}
         side={side}
         onSideChange={setSide}
+        mode={finder}
+        onModeChange={setFinder}
+        lab={<LabPanel lab={lab} open={push} />}
       />
     )
   if (tab === 'Home')
@@ -495,6 +506,7 @@ export function Home({ userId, username, pins, followed, onProfile, manage, onPi
           explore={() => {
             find('')
             setSide(undefined)
+            setFinder('search')
             switchTab('Search')
           }}
         />

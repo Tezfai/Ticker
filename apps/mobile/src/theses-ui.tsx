@@ -14,6 +14,7 @@ import { apiOrigin } from './api'
 import { formatChartValue, formatShortDate } from './chart'
 import { type Disclosure, disclosureLabels, disclosureOptions } from './community'
 import { changeText, when } from './crypto'
+import { trackUsage } from './metrics-ui'
 import { ChangeBadge } from './price-chart'
 import { sessionStore } from './sessionStore'
 import {
@@ -256,6 +257,7 @@ function ThesisCard({
         targetPrice: latest.targetPrice,
         createdAt: thesis.createdAt,
       })
+      trackUsage('thesisChecks')
       setAiCheck({ loading: false, result })
     } catch {
       setAiCheck({ loading: false, error: 'Evidence check unavailable right now.' })

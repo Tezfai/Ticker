@@ -28,16 +28,13 @@ credentials.json
 google-services.json
 GoogleService-Info.plist
 
-# Private planning, strategy, agent and dev-log documents (kept locally only)
-/AGENTS.md
-/ARCHITECHTURE_GUIDE.md
-/DECISIONS.md
-/JOURNAL.md
-/KNOWN_ISSUES.md
-/MARKET_DATA.md
-/RESEARCH.md
-/ROADMAP.md
-/STATUS.md
+# Planning notes, journals and agent instructions stay on this computer.
+# Every Markdown file is private, in any folder, unless it is listed here.
+*.md
+!/README.md
+!/ARCHITECTURE.md
+!/DESIGN.md
+!/TESTING.md
 
 # Dependencies, caches and generated output
 node_modules/

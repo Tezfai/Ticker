@@ -10,6 +10,7 @@ import { apiOrigin } from './api'
 import { formatShortDate } from './chart'
 import { type Asset, changeText, priceText, type Quote } from './crypto'
 import { type Market, marketStale } from './market'
+import { trackUsage } from './metrics-ui'
 import { ChangeBadge } from './price-chart'
 import {
   buildCoinCandidates,
@@ -309,6 +310,7 @@ export function ScreenerPanel({
         criteria: activeCriteria,
         candidates,
       })
+      trackUsage('screenerBriefs')
       setBrief({ loading: false, data })
     } catch {
       setBrief({ loading: false, error: 'AI candidate brief unavailable right now.' })
@@ -683,7 +685,10 @@ export function ScreenerPanel({
                   <Pressable
                     key={cite.id}
                     accessibilityRole="link"
-                    onPress={() => void WebBrowser.openBrowserAsync(href).catch(() => {})}
+                    onPress={() => {
+                      trackUsage('citationsOpened')
+                      void WebBrowser.openBrowserAsync(href).catch(() => {})
+                    }}
                     style={[s.row, { gap: 5, alignItems: 'flex-start' }]}
                   >
                     <Text style={{ fontSize: 11.5, fontWeight: '700', color: c.accent }}>

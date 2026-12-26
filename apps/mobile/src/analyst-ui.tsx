@@ -23,6 +23,7 @@ import {
 } from './analyst'
 import { apiOrigin } from './api'
 import { type Asset, assets } from './crypto'
+import { trackUsage } from './metrics-ui'
 import { Button, Field, Heading, Link, Notice, Screen, s, useColors } from './ui'
 
 function verdictTone(verdict: FactCheckVerdict, c: ReturnType<typeof useColors>) {
@@ -46,6 +47,7 @@ function invalidationTone(status: InvalidationStatus, c: ReturnType<typeof useCo
 }
 
 function openExternal(url: string) {
+  trackUsage('citationsOpened')
   void WebBrowser.openBrowserAsync(url).catch(() => {})
 }
 
@@ -259,6 +261,7 @@ export function AnalystPanel({
           { question: query, symbol, assetId, eventId, history: history.slice(-2) },
           controller.signal,
         )
+        trackUsage('researchQueries')
         setResearch(res)
         setHistory((prev) => [...prev.slice(-1), { question: query, summary: res.summary }])
         setCheck(null)
@@ -268,6 +271,7 @@ export function AnalystPanel({
           { claim: query, symbol, assetId, eventId },
           controller.signal,
         )
+        trackUsage('factChecks')
         setCheck(res)
         setResearch(null)
       }
@@ -485,10 +489,12 @@ export function AnalystHub({
           { question: query, history },
           controller.signal,
         )
+        trackUsage('researchQueries')
         setThread((prev) => [{ question: query, response }, ...prev.slice(0, 5)])
         setInput('')
       } else {
         const response = await runFactCheck(apiOrigin(), { claim: query }, controller.signal)
+        trackUsage('factChecks')
         setCheck({ claim: query, response })
       }
     } catch {

@@ -4,7 +4,7 @@ F-01 uses black and off-white surfaces, restrained mint accents, a custom geomet
 
 ## Navigation and Home
 
-Keep Home, Coins, Search, Markets and Portfolio within thumb reach on the main screens. Put refresh, profile and theme controls in the header. Support pull-to-refresh and return from a detail page to the originating list. Use the same signed change labels on every surface.
+Keep Home, Coins, Search, Markets and Portfolio within thumb reach on the main screens. Put refresh, Ticker AI, alerts, profile and theme controls in the header. Below 384 points wide, show the logo mark without its word so that all five stay inside the margins. The word keeps its size when the phone's text is enlarged. Support pull-to-refresh and return from a detail page to the originating list. Use the same signed change labels on every surface.
 
 Home opens with pinned coins in selection order. Switch Watchlist to USD, CAD or FX using the group name. Offer horizontally scrolling cards with a glimpse of the next pin and a compact list option. Keep the oldest available observation and period near the group. The 24h movers strip counts coins with a fresh reported change across the catalog. It opens Search, which shows gainers and losers until the reader enters a query.
 
@@ -26,6 +26,22 @@ The USD settings screen also contains SEC filings and a private Tiingo summary. 
 
 Stock details open on a line of daily closing prices. Offer **Line** and **Candles** when all four daily prices are available. The line range covers closes and the candle range covers lows through highs. FX detail uses daily averages. Color each daily line by the change between its two latest observations, which can differ from the US session quote. Show stale history in gray with a label after seven days. Each candle keeps its own open-to-close direction.
 
+## Quant Lab
+
+Quant Lab sits beside Search and Screener because all three help a reader decide what is worth following. Lead with the verdict in words, then the strongest doubt about the best result, then the evidence. Never show a profit without the result of just holding the same coins.
+
+A strategy card carries the name, the verdict, one sentence about the rule, a small chart, both percentages and the number of trades. Its page opens with the reason for the verdict and the checks behind it. Fold the years, coins, costs and the traced trade, and let each closed row state its main number.
+
+Reuse the Compare pair: solid mint for the strategy and dashed violet for just holding, each with a label. Show a verdict as an icon and a word in neutral ink. Use green and red for signed results and red for a failed check, always with a sign or an icon beside them.
+
+In the flex bot, a strategy reads as sentences, such as "The price fell at least 8% in 24 hours". Show the sentence above its controls and update it with every change. Numbers move with minus and plus buttons of at least 44 px through sensible values, so nobody has to know what a normal setting is. The starting strategies are examples. Do not rank them, show their results in advance or call them recommendations.
+
+A flex bot result follows the same order as the lab: the verdict in words, the strongest doubt, the chart against just holding, then the checks. Fold the longer evidence. A profit that failed a check is never celebrated. On the price chart, purchases point up and sales point down, so shape carries the meaning before color. Show the random versions as a neutral histogram and say in words where the strategy landed.
+
+The paper bot has the only start and stop controls in the app, because it moves pretend money only. Say so beside the balance. Keep one switch in the top card to stop, allow or resume new trades. Ending the run sits at the bottom and asks for confirmation. A strategy that did not pass can only be watched as an **observation run**, and that label stays on screen for the whole run. When new trades are on hold, say why and whether the reader has to act.
+
+Write for someone who does not trade. Prefer "just holding", "worst fall" and "planned loss" to benchmark, drawdown and risk. Show dollars to the cent and coin prices to six significant digits.
+
 ## Longer-term information hierarchy
 
 | Surface | Reading order |
@@ -34,7 +50,7 @@ Stock details open on a line of daily closing prices. Offer **Line** and **Candl
 | Security | Ticker and company, quote and freshness, chart with time ranges, key metrics, sourced analysis, then event-specific discussion |
 | News and events | Topic filters, one lead event, then a chronological list with source, timestamp, affected securities and a path to the evidence and thread |
 
-Keep the portfolio manual and private. Keep trading and broker controls out of the research experience.
+Keep the portfolio manual and private. Keep trading and broker controls out of the research experience. The paper bot's controls act on a simulation and must never look like a way to place a real order.
 
 ## Visual style
 
@@ -44,16 +60,16 @@ Use crisp, full-fidelity linear market paths rendered in 1:1 pixel coordinates o
 
 ## Market color
 
-Use the **S&P 500** as the long-term market reference. For now the owner approved **SPY** as a stand-in, labeled "Market proxy: SPY". Apply the same thresholds below to SPY's own daily change. The working assumption is daily percentage change from the previous close in the same feed. Confirm the interval and session before implementation.
+**SPY** stands in for the S&P 500 and is always labeled "Market proxy: SPY". The thresholds below apply to SPY's own percentage change from the previous close in the same feed. Never present it as the index return.
 
-| S&P 500 change | Market chart accent |
+| SPY change | Market chart accent |
 | --- | --- |
 | Below −0.8% | Muted red, deepening as the decline grows |
 | −0.8% through +0.8%, inclusive | Neutral gray |
 | Above +0.8% | Muted green, deepening as the gain grows |
 
-Start at gray on each boundary. Increase intensity smoothly with the distance beyond the band, using the same scale in both directions. Cap intensity to preserve contrast. Choose the cap during visual testing. Use the original change for classification before display rounding.
+Start at gray on each boundary. Increase intensity smoothly with the distance beyond the band, using the same scale in both directions. Cap the intensity so text stays readable. Use the original change for classification before display rounding.
 
-Label the benchmark, signed percentage, session and as-of time. Keep the chart geometry faithful to the plotted data. If a security moves against the market, its own signed change and direction must remain clear. Confirm which security charts inherit the market accent before building them.
+Label the benchmark, signed percentage, session and as-of time. Keep the chart geometry faithful to the plotted data. If a security moves against the market, its own signed change and direction must remain clear.
 
 Missing or stale benchmark data should show a neutral treatment with an explicit unavailable or stale label. Never substitute a 0% move. Screen readers should convey direction and magnitude independently of color.
