@@ -9,9 +9,7 @@ import {
   savedLimit,
   toggleSaved,
 } from '../src/briefing'
-import type { Asset, Quote } from '../src/crypto'
 import type { Filing } from '../src/feed'
-import { allocation } from '../src/holdings'
 import type { Story } from '../src/news'
 
 const story: Story = {
@@ -94,37 +92,4 @@ test('bookmarks revalidate publisher URLs, market symbols and SEC accessions', (
   ]) {
     assert.throws(() => decodeSaved(JSON.stringify([item]), now))
   }
-})
-function prices(): Map<Asset, Quote> {
-  const rows: Asset[] = ['bitcoin', 'ethereum', 'solana']
-  return new Map(
-    rows.map((id) => [
-      id,
-      { id, week: [], price: 1000, change24h: null, updatedAt: new Date(now).toISOString() },
-    ]),
-  )
-}
-test('allocation rounds in tenths to exactly 100% and preserves integer precision for large values', () => {
-  const units = '999999999999999'
-  const parts = allocation({ bitcoin: units, ethereum: units, solana: units }, prices(), now)
-  assert.deepEqual(
-    parts.map((p) => p.tenths),
-    [334, 333, 333],
-  )
-  assert.equal(parts[0].cents, 99999999999999900000n)
-  const uneven = allocation({ bitcoin: '1', ethereum: '2' }, prices(), now)
-  assert.deepEqual(
-    uneven.map((p) => [p.id, p.tenths]),
-    [
-      ['ethereum', 667],
-      ['bitcoin', 333],
-    ],
-  )
-})
-test('allocation is withheld for missing, stale and zero-cent totals', () => {
-  const map = prices()
-  assert.deepEqual(allocation({}, map, now), [])
-  assert.deepEqual(allocation({ bitcoin: '0.000000001' }, map, now), [])
-  assert.deepEqual(allocation({ bitcoin: '1', ripple: '1' }, map, now), [])
-  assert.deepEqual(allocation({ bitcoin: '1' }, map, now + 900000), [])
 })

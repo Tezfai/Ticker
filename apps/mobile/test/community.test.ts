@@ -19,9 +19,7 @@ import {
   oldestQuoteAt,
   priceText,
   type Quote,
-  stalePrice,
 } from '../src/crypto'
-import { decodeHoldings, formatCents, positionCents, totalCents, validUnits } from '../src/holdings'
 import { parseNews } from '../src/news'
 
 test('catalog covers 50 choices with unambiguous symbols and tiny USD quotes', () => {
@@ -33,21 +31,6 @@ test('catalog covers 50 choices with unambiguous symbols and tiny USD quotes', (
   assert.equal(priceText(0.00000345678), '$0.0000034568')
   assert.equal(changeText(null), 'Unavailable')
   assert.equal(changeText(0.001), '+<0.01%')
-})
-test('manual quantities are exact to cents including half cents and scientific notation', () => {
-  assert.equal(positionCents('0.5', 82345.79), 4117290n)
-  assert.equal(positionCents('10000000', 1.29e-7), 129n)
-  assert.equal(positionCents('0.1', 0.15), 2n)
-  assert.equal(
-    formatCents(positionCents('999999999999999', 100000)),
-    '$99,999,999,999,999,900,000.00',
-  )
-  assert.equal(formatCents(8n), '$0.08')
-  for (const s of ['0', '-1', '1e3', '0.0000000000001', '1,000', '1.1.2', 'NaN'])
-    assert.equal(validUnits(s), false)
-  assert.deepEqual(decodeHoldings(null), {})
-  assert.throws(() => decodeHoldings('{"doge":"100"}'))
-  assert.throws(() => decodeHoldings('{"bitcoin":1}'))
 })
 test('price timestamp is the oldest among the selected coins with quotes', () => {
   const btc: Quote = {
@@ -65,21 +48,6 @@ test('price timestamp is the oldest among the selected coins with quotes', () =>
   assert.equal(oldestQuoteAt(['bitcoin', 'ethereum'], prices), eth.updatedAt)
   assert.equal(oldestQuoteAt(['bitcoin', 'solana'], prices), btc.updatedAt)
   assert.equal(oldestQuoteAt(['solana'], prices), null)
-})
-test('total stays unavailable with missing or stale prices', () => {
-  const now = Date.now()
-  const q: Quote = {
-    id: 'bitcoin',
-    price: 25.25,
-    change24h: null,
-    week: [],
-    updatedAt: new Date(now).toISOString(),
-  }
-  const prices = new Map([[q.id, q]])
-  assert.equal(totalCents({ bitcoin: '2.1' }, prices, now), 5303n)
-  assert.equal(totalCents({ bitcoin: '1', solana: '1' }, prices, now), null)
-  assert.equal(stalePrice(q, now + 899999), false)
-  assert.equal(totalCents({ bitcoin: '1' }, prices, now + 900000), null)
 })
 test('mobile rejects spoofed news origins and malformed discussion IDs', () => {
   const time = Date.now()

@@ -1,8 +1,12 @@
 import assert from 'node:assert/strict'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { test } from 'node:test'
 import { createApi } from '../src/app.js'
 import { parseFinnhub } from '../src/news.js'
 import { annualFacts, createResearch, dailyBars, instruments } from '../src/research.js'
+import { createShelf } from '../src/shelf.js'
 
 const daily = {
   'Meta Data': { '2. Symbol': 'AAPL' },
@@ -227,6 +231,47 @@ test('research checks prices internally, keeps vendor secrets private and shares
   assert.equal(a.json().disputed, true)
   assert.doesNotMatch(a.body, /secret-fixture|999/)
   assert.equal((await api.inject('/v1/research/UNKNOWN')).statusCode, 404)
+})
+test('daily prices survive a restart, spare the daily allowance and stand in while downloads fail', async (t) => {
+  const folder = mkdtempSync(join(tmpdir(), 'ticker-shelf-'))
+  t.after(() => rmSync(folder, { recursive: true }))
+  const file = join(folder, 'markets', 'daily.json')
+  const hour = 3_600_000
+  let now = Date.parse('2026-11-28T12:00:00Z')
+  let calls = 0
+  let works = true
+  const start = () =>
+    createResearch(
+      { alpha: 'fixture' },
+      async () => {
+        calls++
+        return Response.json(works ? daily : { Information: 'limit reached' })
+      },
+      () => now,
+      createShelf(file),
+    )
+  const bars = (await start()('AAPL')).history
+  assert.equal(bars.length, 1)
+  assert.deepEqual((await start()('AAPL')).history, bars)
+  assert.equal(calls, 1)
+
+  // Six hours after the download, not six hours after the restart.
+  now += 5 * hour
+  const running = start()
+  await running('AAPL')
+  now += 2 * hour
+  works = false
+  assert.deepEqual((await running('AAPL')).history, bars)
+  assert.equal(calls, 2)
+  now += hour / 2
+  await running('AAPL')
+  assert.equal(calls, 2)
+  now += hour
+  await running('AAPL')
+  assert.equal(calls, 3)
+
+  writeFileSync(file, '{"AAPL":{"at":1,"bars":[{"date":"2026-11-27","close":-4}]},')
+  assert.deepEqual((await start()('AAPL')).history, [])
 })
 test('FX can use daily Bank of Canada observations without a vendor key', async () => {
   const read = createResearch({}, async () =>

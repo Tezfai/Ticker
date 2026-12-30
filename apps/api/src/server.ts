@@ -9,6 +9,7 @@ import { createNews } from './news.js'
 import { createQuant } from './quant/index.js'
 import { createResearch } from './research.js'
 import { createScreener } from './screener.js'
+import { createShelf, dailyFile } from './shelf.js'
 
 const {
   HOST,
@@ -41,12 +42,17 @@ const feed = SEC_CONTACT_EMAIL ? createFeed({ contact: SEC_CONTACT_EMAIL }) : un
 const crypto = preview && CG_API_KEY ? createCrypto(CG_API_KEY) : undefined
 const news = preview ? createNews(fetch, Date.now, FINHUB_API_KEY) : undefined
 const research = preview
-  ? createResearch({
-      alpha: ALPHA_API_KEY,
-      twelve: TWEL_API_KEY,
-      finn: FINHUB_API_KEY,
-      contact: SEC_CONTACT_EMAIL,
-    })
+  ? createResearch(
+      {
+        alpha: ALPHA_API_KEY,
+        twelve: TWEL_API_KEY,
+        finn: FINHUB_API_KEY,
+        contact: SEC_CONTACT_EMAIL,
+      },
+      fetch,
+      Date.now,
+      createShelf(dailyFile),
+    )
   : undefined
 const metrics = createMetrics()
 const ai = { geminiKey, geminiModel: GEMINI_MODEL, openaiKey, openaiModel: OPENAI_MODEL }

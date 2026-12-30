@@ -93,6 +93,7 @@ export function PairChart({
   at,
   rest,
   format = changeText,
+  since = 'From start',
 }: {
   pair: Pair
   names: [string, string]
@@ -103,6 +104,8 @@ export function PairChart({
   /** Captions shown under the chart while nothing is selected. */
   rest: [string, string]
   format?: (value: number) => string
+  /** What a selected value is measured against. */
+  since?: string
 }) {
   const c = useColors()
   const colors = usePairColors()
@@ -213,9 +216,7 @@ export function PairChart({
       </View>
       <View style={[s.row, { justifyContent: 'space-between', flexWrap: 'wrap' }]}>
         <Text style={[s.small, { color: c.muted }]}>{selected === null ? rest[0] : position}</Text>
-        <Text style={[s.small, { color: c.muted }]}>
-          {selected === null ? rest[1] : 'From start'}
-        </Text>
+        <Text style={[s.small, { color: c.muted }]}>{selected === null ? rest[1] : since}</Text>
       </View>
     </View>
   )

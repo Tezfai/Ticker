@@ -30,6 +30,7 @@ import { Discovery, type Finder } from './discovery-ui'
 import { Discussion } from './discussion'
 import { EventDetail } from './event-ui'
 import type { Filing } from './feed'
+import { kindOf } from './holdings'
 import { useFilings } from './home-ui'
 import {
   type Market,
@@ -40,10 +41,11 @@ import {
   parseList,
 } from './market'
 import { parseNews, type Story } from './news'
-import { Portfolio } from './portfolio-ui'
+import { Portfolio, usePortfolio } from './portfolio-ui'
 import { PriceCard } from './price-row'
 import { isLabPage, type LabPage, LabPanel, LabScreen, useLab } from './quant-ui'
 import { EditMarketPins, Instrument, Markets } from './research-ui'
+import { RiskPage } from './risk-ui'
 import { SortControl } from './sort-control'
 import { ThesisSection, useTheses } from './theses-ui'
 import { Field, Link, Notice, Screen, s, useColors } from './ui'
@@ -70,6 +72,7 @@ type Page =
   | { kind: 'edit'; section: Market }
   | { kind: 'alerts' }
   | { kind: 'analyst' }
+  | { kind: 'risk' }
   | LabPage
 
 function Navigation({ current, go }: { current: Tab; go: (tab: Tab) => void }) {
@@ -201,6 +204,13 @@ export function Home({ userId, username, pins, followed, onProfile, manage, onPi
   const page = pages.at(-1)
   const labPage = isLabPage(page) ? page : undefined
   const labShown = page ? !!labPage : tab === 'Search' && finder === 'quant'
+  const portfolio = usePortfolio(
+    userId,
+    prices,
+    now,
+    attempt,
+    page ? page.kind === 'risk' : tab === 'Portfolio',
+  )
   const lab = useLab(userId, attempt, labShown, labPage)
   function push(next: Page) {
     warn('')
@@ -234,6 +244,16 @@ export function Home({ userId, username, pins, followed, onProfile, manage, onPi
   }
   if (labPage)
     return <LabScreen page={labPage} lab={lab} back={back} open={push} refresh={refresh} />
+  if (page?.kind === 'risk')
+    return (
+      <RiskPage
+        book={portfolio}
+        attempt={attempt}
+        back={back}
+        refresh={refresh}
+        openEvent={(eventId) => push({ kind: 'event', eventId })}
+      />
+    )
   if (page?.kind === 'analyst') return <AnalystHub pins={pinned} followed={followed} back={back} />
   if (page?.kind === 'alerts')
     return (
@@ -460,8 +480,17 @@ export function Home({ userId, username, pins, followed, onProfile, manage, onPi
     )
   if (tab === 'Portfolio')
     return frame(
-      <Portfolio userId={userId} prices={prices} pins={pinned} now={now} />,
-      crypto.loading,
+      <Portfolio
+        book={portfolio}
+        pins={[...pinned.slice(0, 3), ...followed.filter((id) => kindOf(id)).slice(0, 3)]}
+        open={(id) => {
+          const kind = kindOf(id)
+          if (kind === 'coin') openCoin(id as Asset)
+          else if (kind) openMarket(kind, id)
+        }}
+        openRisk={() => push({ kind: 'risk' })}
+      />,
+      crypto.loading || portfolio.loading,
     )
   if (tab === 'Search')
     return (

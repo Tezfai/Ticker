@@ -9,6 +9,7 @@ import { engineLabels } from './analyst'
 import { apiOrigin } from './api'
 import { formatShortDate } from './chart'
 import { type Asset, changeText, priceText, type Quote } from './crypto'
+import { usePreview } from './crypto-ui'
 import { type Market, marketStale } from './market'
 import { trackUsage } from './metrics-ui'
 import { ChangeBadge } from './price-chart'
@@ -18,6 +19,7 @@ import {
   defaultStockFilter,
   hasCustomStockFilters,
   loadScreener,
+  parseScreenerSnapshot,
   runScreenerBrief,
   type ScreenerBriefResponse,
   type ScreenerCoinRow,
@@ -41,6 +43,19 @@ const sortOptions: { key: StockSortKey; label: string }[] = [
   { key: 'pe', label: 'Lowest P/E' },
   { key: 'changePct', label: 'Session' },
 ]
+
+/** Yearly figures and latest filing of every US stock. Asks again while the API still gathers them. */
+export function useStockFigures(attempt: number, enabled = true) {
+  const [beat, next] = useState(0)
+  const result = usePreview('screener', parseScreenerSnapshot, attempt + beat, enabled)
+  const { data } = result
+  useEffect(() => {
+    if (!enabled || !data?.warming) return
+    const timer = setTimeout(() => next((n) => n + 1), 4500)
+    return () => clearTimeout(timer)
+  }, [enabled, data])
+  return result
+}
 
 function MetricChip({ label, value, tone }: { label: string; value: string; tone?: string }) {
   const c = useColors()

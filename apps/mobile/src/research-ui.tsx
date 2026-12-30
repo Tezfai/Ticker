@@ -1,5 +1,6 @@
 import * as WebBrowser from 'expo-web-browser'
 import ChevronRight from 'lucide-react-native/icons/chevron-right'
+import CompareIcon from 'lucide-react-native/icons/git-compare-arrows'
 import RefreshCw from 'lucide-react-native/icons/refresh-cw'
 import SlidersHorizontal from 'lucide-react-native/icons/sliders-horizontal'
 import Star from 'lucide-react-native/icons/star'
@@ -41,76 +42,12 @@ import {
 } from './price-chart'
 import { PriceCard } from './price-row'
 import { SortControl } from './sort-control'
+import { currentPrice, type Point, parseStock } from './stock'
+import { StockCompare } from './stock-compare-ui'
 import { type ThesesHandle, ThesisSection } from './theses-ui'
 import { Button, Checkmark, Field, Heading, Link, Notice, Screen, s, useColors } from './ui'
-import type { AnnualStatement } from './valuation'
 import { FinancialsLab } from './valuation-ui'
 
-type Point = { date: string; close: number; open?: number; high?: number; low?: number }
-type Result = {
-  symbol: string
-  currency: 'USD' | 'CAD'
-  history: Point[]
-  disputed: boolean
-  quote: { price: number; change: number | null; at: string } | null
-  annual: {
-    form: string
-    end: string
-    filed: string
-    url: string
-    rows: { label: string; value: number }[]
-    history?: AnnualStatement[]
-  } | null
-}
-const positive = (n: unknown) => typeof n === 'number' && Number.isFinite(n) && n > 0
-function parseResult(input: unknown) {
-  const r = input as Result
-  if (
-    !r ||
-    !['USD', 'CAD'].includes(r.currency) ||
-    !Array.isArray(r.history) ||
-    r.history.length > 100 ||
-    r.history.some(
-      (b) =>
-        !positive(b.close) ||
-        !Number.isFinite(Date.parse(b.date)) ||
-        (b.open !== undefined && (!positive(b.open) || !positive(b.low) || !positive(b.high))),
-    )
-  )
-    throw new Error()
-  if (
-    r.quote &&
-    (!positive(r.quote.price) ||
-      !Number.isFinite(Date.parse(r.quote.at)) ||
-      (r.quote.change !== null && !Number.isFinite(r.quote.change)))
-  )
-    throw new Error()
-  const secIndex = /^https:\/\/www\.sec\.gov\/Archives\/edgar\/data\/\d+\/\d+\/[\d-]+-index\.htm$/
-  if (
-    r.annual &&
-    (!secIndex.test(r.annual.url) ||
-      !Array.isArray(r.annual.rows) ||
-      r.annual.rows.some(
-        (row) => !Number.isSafeInteger(row.value) || typeof row.label !== 'string',
-      ) ||
-      (r.annual.history !== undefined &&
-        (!Array.isArray(r.annual.history) ||
-          r.annual.history.length > 5 ||
-          r.annual.history.some(
-            (h) =>
-              !h ||
-              !secIndex.test(h.url) ||
-              !Number.isFinite(Date.parse(h.end)) ||
-              !Number.isFinite(Date.parse(h.filed)) ||
-              !['10-K', '10-K/A'].includes(h.form) ||
-              !h.metrics ||
-              typeof h.metrics !== 'object' ||
-              Object.values(h.metrics).some((v) => v !== undefined && !Number.isSafeInteger(v)),
-          ))))
-  )
-    throw new Error()
-  return r
-}
 function Daily({
   items,
   fx,
@@ -287,9 +224,10 @@ export function Instrument({
   const [scrubLine, setScrubLine] = useState<ScrubPoint | null>(null)
   const [scrubCandle, setScrubCandle] = useState<CandleItem | null>(null)
   const [activeEvent, setActiveEvent] = useState<Filing | null>(null)
+  const [comparing, compare] = useState(false)
   const [events, setEvents] = useState<SecurityEvents | null>(null)
   const [eventsLoading, setEventsLoading] = useState(section === 'USD')
-  const { data, loading, note } = usePreview(`research/${symbol}`, parseResult, attempt)
+  const { data, loading, note } = usePreview(`research/${symbol}`, parseStock, attempt)
   // biome-ignore lint/correctness/useExhaustiveDependencies: attempt triggers reload
   useEffect(() => {
     if (section !== 'USD') {
@@ -375,6 +313,7 @@ export function Instrument({
       />
     )
   }
+  if (comparing) return <StockCompare initial={symbol} now={now} back={() => compare(false)} />
   return (
     <Screen back={back} backDisabled={saving}>
       <View style={{ gap: 6 }}>
@@ -399,6 +338,21 @@ export function Instrument({
               <RefreshCw size={18} color={c.muted} />
             )}
           </Pressable>
+          {fx ? null : (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityHint="Opens it side by side with another stock"
+              disabled={saving}
+              onPress={() => compare(true)}
+              style={({ pressed }) => [
+                s.row,
+                { minHeight: 44, gap: 5, paddingHorizontal: 4, opacity: pressed ? 0.65 : 1 },
+              ]}
+            >
+              <CompareIcon color={c.accent} size={17} />
+              <Text style={[s.label, { color: c.accent }]}>Compare</Text>
+            </Pressable>
+          )}
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={`${pinned ? 'Unpin' : 'Pin'} ${ticker}`}
@@ -571,13 +525,7 @@ export function Instrument({
         facts ? (
           <FinancialsLab
             annual={facts}
-            currentPrice={
-              quote && !marketStale(quote.at, now)
-                ? quote.price
-                : last && !marketStale(last.date, now)
-                  ? last.close
-                  : null
-            }
+            currentPrice={currentPrice(details, now)}
             onOpenFiling={open}
           />
         ) : (

@@ -2,6 +2,7 @@ import { setTimeout as wait } from 'node:timers/promises'
 import markets from '@ticker/catalog/markets.json' with { type: 'json' }
 import { z } from 'zod'
 import { issuers } from './filings.js'
+import type { Shelf } from './shelf.js'
 
 const minute = 60000
 const day = 1440 * minute
@@ -350,7 +351,7 @@ function sampleQuote(previous: Samples | undefined, quote: z.infer<typeof usQuot
   return { session, last: quote.t, prices: prices.slice(-30) }
 }
 
-export function createResearch(keys: Keys, fetcher = fetch, clock = Date.now) {
+export function createResearch(keys: Keys, fetcher = fetch, clock = Date.now, shelf?: Shelf) {
   const samples = new Map<string, Samples>()
   const cache = new Map<string, { next: number; promise: Promise<unknown> }>()
   const calls = new Map<string, number[]>()
@@ -367,13 +368,23 @@ export function createResearch(keys: Keys, fetcher = fetch, clock = Date.now) {
     calls.set(provider, [...times, now])
     return true
   }
-  async function read<T>(id: string, ttl: number, fn: () => Promise<T>): Promise<T | null> {
+  async function read<T>(
+    id: string,
+    ttl: number,
+    /** `again` sets a shorter wait before the next read, for an answer that is not new. */
+    fn: (again: (wait: number) => void) => Promise<T>,
+  ): Promise<T | null> {
     const saved = cache.get(id)
     if (saved && clock() < saved.next) return saved.promise as Promise<T | null>
+    let next = clock() + ttl
     const state = {
-      next: clock() + ttl,
-      promise: fn().catch(() => {
-        state.next = clock() + minute
+      get next() {
+        return next
+      },
+      promise: fn((wait) => {
+        next = clock() + wait
+      }).catch(() => {
+        next = clock() + minute
         return null
       }),
     }
@@ -450,31 +461,41 @@ export function createResearch(keys: Keys, fetcher = fetch, clock = Date.now) {
     if (!instruments.includes(symbol)) throw new Error('Unsupported instrument')
     const issuer = issuers.find((x) => x.symbol === symbol)
     const fx = Object.hasOwn(markets.FX, symbol)
+    const dailyTtl = Object.hasOwn(markets.Canada, symbol) ? day : 6 * 60 * minute
     const tdSymbol = fx ? `${symbol.slice(0, 3)}/CAD` : symbol
     const [history, quote, annual, reference] = await Promise.all([
-      read(
-        `daily:${symbol}`,
-        Object.hasOwn(markets.Canada, symbol) ? day : 6 * 60 * minute,
-        async () => {
-          if (fx)
-            return fxSeries(
-              await json(
-                `https://www.bankofcanada.ca/valet/observations/FX${symbol}/json?recent=90`,
-              ),
-              symbol,
-            )
+      read(`daily:${symbol}`, dailyTtl, async (again) => {
+        if (fx)
+          return fxSeries(
+            await json(`https://www.bankofcanada.ca/valet/observations/FX${symbol}/json?recent=90`),
+            symbol,
+          )
+        const kept = shelf?.get(symbol)
+        const age = kept ? clock() - kept.at : dailyTtl
+        if (kept && age >= 0 && age < dailyTtl) {
+          again(dailyTtl - age)
+          return kept.bars
+        }
+        try {
           if (!keys.alpha || !spend('alpha', 6, 25)) throw new Error()
           const start = Math.max(clock(), alphaAt)
           alphaAt = start + 1250
           await wait(Math.max(0, start - clock()))
-          return dailyBars(
+          const bars = dailyBars(
             await json(
               `https://www.alphavantage.co/query?function=TIME_SERIES_DAILY&symbol=${symbol}&apikey=${encodeURIComponent(keys.alpha)}`,
             ),
             symbol,
           )
-        },
-      ),
+          if (bars.length) shelf?.set(symbol, { at: clock(), bars })
+          return bars
+        } catch (error) {
+          // Older prices keep their own dates, and the app marks them stale after seven days.
+          if (!kept) throw error
+          again(60 * minute)
+          return kept.bars
+        }
+      }),
       issuer && keys.finn ? usPrice(symbol) : null,
       issuer && keys.contact ? secAnnual(symbol) : null,
       // Twelve Data Basic is non-display. Compare same-day observations internally only.

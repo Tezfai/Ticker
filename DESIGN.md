@@ -16,7 +16,11 @@ Briefing leads with one story or event, then compact rows. Latest shows crypto n
 
 Coin detail shows the current quote, its timestamp, a seven-day chart, related headlines and the coin thread. Scrubbing shows the sample number and change from the first sample. Compare uses a solid mint line and a dashed violet line, a common percentage scale, and a separate 24-hour difference in percentage points. Explain gaps in coverage where the overlay would appear.
 
-Portfolio pairs a ring with a text legend for the four largest positions and groups the rest as Other. Hide balances masks quantities and dollar amounts on the summary while keeping allocation percentages readable. The quantity remains editable. Suppress the total and ring when a held price is stale or unavailable.
+Portfolio pairs a ring with a text legend for the four largest positions and groups the rest as Other. Hide balances masks quantities and dollar amounts on the summary while keeping allocation percentages readable. The quantity remains editable. Suppress the total and ring when a held price is stale or unavailable. Name the currency on any row that isn't in the chosen one.
+
+Risk check states facts about the reader's own numbers in sentences first, then bars. It never scores, ranks or recommends. Always say that a what-if is arithmetic, that everything else stays still, and which holdings a figure leaves out. Hidden balances stay hidden there too.
+
+Stock comparison reuses the mint and dashed violet pair. Table figures stay in neutral ink, because a higher number isn't better by itself. Say why a chart or a column is missing instead of filling it with dashes. In the peer bars, highlight only the two companies being compared.
 
 Markets uses the same tabs, search field, compact rows and signed changes as Coins. Each new visit opens the full USD list. Place the market code and sliders icon together beside the result count. In that menu, switch USD, CAD or FX, edit the selected market’s pins or filter to pinned rows. Place saved pins first and mark them with a star. Pin order follows selection order. Returning from a detail view restores the current market and search.
 

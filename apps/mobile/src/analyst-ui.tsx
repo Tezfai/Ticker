@@ -363,6 +363,7 @@ export function AnalystPanel({
                 void submit(prompt)
               }}
               style={({ pressed }) => ({
+                maxWidth: '100%',
                 paddingHorizontal: 10,
                 paddingVertical: 7,
                 borderRadius: 10,
@@ -564,6 +565,7 @@ export function AnalystHub({
               disabled={loading}
               onPress={() => void submit(prompt)}
               style={({ pressed }) => ({
+                maxWidth: '100%',
                 paddingHorizontal: 11,
                 paddingVertical: 8,
                 borderRadius: 11,
