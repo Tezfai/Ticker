@@ -1,5 +1,10 @@
+import type { LlmConfig } from '../llm.js'
+import { createCoach, createDesk } from './agents.js'
 import { createFlex } from './appraise.js'
+import { createAssistant } from './assistant.js'
 import { createBot } from './bot.js'
+import type { Strategy } from './flex.js'
+import { createFollow } from './follow.js'
 import { createKraken, type Kraken } from './kraken.js'
 import { costs, limits, scoring } from './plan.js'
 import { codePrint, examFor, latestReport } from './report.js'
@@ -27,13 +32,28 @@ export function createQuant(
     kraken?: Kraken
     clock?: () => number
     say?: (line: string) => void
+    /** Keys for the AI that drafts and argues. Without one, everything else still works. */
+    ai?: LlmConfig
+    dailyCalls?: number
+    fetcher?: typeof fetch
   } = {},
 ) {
   const { folder = quantFolder, kraken = createKraken(), clock, say } = options
+  const { ai, dailyCalls, fetcher } = options
   const ledger = createLedger(folder)
+  const flex = createFlex(folder, say)
+  const assistant = createAssistant({ folder, ai, dailyCalls, fetcher, clock, say })
+  const desk = createDesk({ folder, flex, assistant, labTrials: () => ledger.trials(), clock, say })
+  /** A test counts every idea behind it, so one the agents found among many has a higher bar. */
+  const test = (x: Strategy, ideas: number) => flex.test(x, ideas + desk.extra(x))
+  const follow = createFollow({ folder, test, kraken, clock, say })
   return {
     bot: createBot({ folder, kraken, clock, say }),
-    flex: createFlex(folder, say),
+    flex: { info: flex.info, test },
+    assistant,
+    desk,
+    follow,
+    coach: createCoach({ folder, assistant, follow, clock }),
     research() {
       const report = latestReport(folder)
       if (!report) return { report: null }

@@ -95,6 +95,24 @@ export function statementFcf(statement: AnnualStatement): number | null {
   return ocf - capex
 }
 
+/** Names the main figures that a statement lacks, so that a gap doesn't look like a fault. */
+export function missingFigures(statement: AnnualStatement): string | null {
+  const m = statement.metrics
+  const missing = [
+    finite(m.revenue) ? '' : 'revenue',
+    finite(m.grossProfit) ? '' : 'gross profit',
+    finite(m.operatingIncome) ? '' : 'operating income',
+    finite(m.netIncome) ? '' : 'net income',
+    statementFcf(statement) === null ? 'free cash flow' : '',
+    finite(m.liabilities) ? '' : 'total liabilities',
+    positive(m.dilutedShares) ? '' : 'share count',
+  ].filter(Boolean)
+  if (!missing.length) return null
+  const last = missing.pop()
+  const list = missing.length ? `${missing.join(', ')} or ${last}` : last
+  return `Ticker found no ${list} in this filing’s SEC data, so anything that needs it is left out.`
+}
+
 export function fiscalYearLabel(isoDate: string): string {
   return isoDate.slice(0, 4)
 }

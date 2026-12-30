@@ -100,7 +100,7 @@ export function Fold({
   children,
 }: {
   title: string
-  note: string
+  note?: string
   children: ReactNode
 }) {
   const c = useColors()
@@ -116,7 +116,7 @@ export function Fold({
       >
         <View style={{ flex: 1, gap: 3 }}>
           <Text style={[s.label, { color: c.ink, fontSize: 17 }]}>{title}</Text>
-          <Text style={[s.small, { color: c.muted }]}>{note}</Text>
+          {note ? <Text style={[s.small, { color: c.muted }]}>{note}</Text> : null}
         </View>
         <Icon size={18} color={c.muted} />
       </Pressable>

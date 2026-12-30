@@ -5,7 +5,7 @@ import { useMemo } from 'react'
 import { ActivityIndicator, Share, Text, View } from 'react-native'
 import { when } from './crypto'
 import { usePreview } from './crypto-ui'
-import { FlexCard, type FlexPage, FlexScreen, useFlex } from './flex-ui'
+import { AgentsCard, FlexCard, type FlexPage, FlexScreen, useFlex } from './flex-ui'
 import { LineKey, PairChart, PairSpark } from './pair-chart'
 import { PaperPage, statusNames, usePaper } from './paper-ui'
 import {
@@ -65,6 +65,10 @@ const labPages = new Set<string>([
   'flex-build',
   'flex-rule',
   'flex-result',
+  'flex-guide',
+  'flex-agents',
+  'flex-idea',
+  'flex-follow',
 ] satisfies LabPage['kind'][])
 export const isLabPage = (page?: { kind: string }): page is LabPage =>
   !!page && labPages.has(page.kind)
@@ -76,7 +80,7 @@ export function useLab(userId: string, attempt: number, enabled: boolean, page?:
   return {
     research: usePreview('quant', parseResearch, attempt, enabled && !flexing),
     paper: usePaper(attempt, enabled && !flexing),
-    flex: useFlex(userId, attempt, flexing),
+    flex: useFlex(userId, attempt, flexing ? page : undefined),
   }
 }
 export type Lab = ReturnType<typeof useLab>
@@ -173,8 +177,18 @@ export function LabPanel({ lab, open }: { lab: Lab; open: Open }) {
           </>
         ) : null}
       </Card>
-      <FlexCard flex={lab.flex} open={open} />
-      <PaperCard lab={lab} open={open} />
+      <Section
+        title="Try it yourself"
+        note="New here? Start with the flex bot. All three use real prices and pretend money."
+      >
+        <FlexCard flex={lab.flex} open={open} />
+        <AgentsCard open={open} />
+        <PaperCard lab={lab} open={open} />
+        <Link
+          label="How to test a strategy"
+          onPress={() => open({ kind: 'flex-guide', from: 'lab' })}
+        />
+      </Section>
       <Section
         title="Strategies"
         note={`Tested on ${report.coverage.coins.length} coins, ${monthYear(report.from)} to ${monthYear(report.to)}`}

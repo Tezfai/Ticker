@@ -363,7 +363,7 @@ test('the flex bot answers over HTTP, only nearby and only for a valid strategy'
     createApi(none, none, none, none, none, none, none, none, service)
   assert.equal((await serve().inject('/v1/quant/flex')).statusCode, 404)
   const empty = serve(createQuant({ folder: join(root, 'nothing'), kraken: quiet }))
-  assert.deepEqual((await empty.inject('/v1/quant/flex')).json(), { ready: false })
+  assert.deepEqual((await empty.inject('/v1/quant/flex')).json(), { ready: false, ai: false })
   const post = (api: typeof empty, payload: object, remoteAddress = '192.168.1.20') =>
     api.inject({ method: 'POST', url: '/v1/quant/flex', payload, remoteAddress })
   const x = idea({ coins: ['BTC'], sizePct: 100, year: 2026 })

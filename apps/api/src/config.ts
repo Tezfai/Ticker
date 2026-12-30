@@ -17,6 +17,8 @@ const settings = z
     OPENAI_API_KEY: z.string().trim().optional(),
     openai_api_key: z.string().trim().optional(),
     OPENAI_MODEL: z.string().trim().optional(),
+    /** AI calls that Quant Lab may make in one day. Zero turns its AI off. */
+    QUANT_AI_DAILY_CALLS: z.coerce.number().int().min(0).max(1000).default(40),
     TIINGO_DEVICE_IP: z
       .ipv4()
       .regex(/^(?:127\.0\.0\.1$|10\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.)/)

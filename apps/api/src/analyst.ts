@@ -2,8 +2,10 @@ import { createHash, randomUUID } from 'node:crypto'
 import coinsCatalog from '@ticker/catalog/coins.json' with { type: 'json' }
 import marketsCatalog from '@ticker/catalog/markets.json' with { type: 'json' }
 import { z } from 'zod'
+import { checkClaim, type Figures, usd } from './claims.js'
 import type { CryptoSource } from './crypto.js'
 import { eventReaction, type FeedSource, issuers } from './filings.js'
+import { callFastLlm, type LlmConfig } from './llm.js'
 import type { MetricsService } from './metrics.js'
 import type { NewsSource } from './news.js'
 import { type AnnualStatement, instruments, type ResearchSource } from './research.js'
@@ -186,45 +188,22 @@ export type ScreenerBriefResponse = {
   disclaimer: string
 }
 
-export type AnalystConfig = {
-  geminiKey?: string
-  geminiModel?: string
-  openaiKey?: string
-  openaiModel?: string
-}
+export type AnalystConfig = LlmConfig
 
 type EvidenceBundle = {
   subject: ResearchResponse['subject']
   citations: Citation[]
   calculations: CalculationCard[]
   facts: GroundedClaim[]
+  /** Every yearly figure on hand. The model reads it, the screen doesn't show it. */
+  record: GroundedClaim[]
   uncertainties: string[]
-  numericIndex: {
-    price?: number
-    changePct?: number
-    revenue?: number
-    netIncome?: number
-    fcf?: number
-    grossMarginPct?: number
-    operatingMarginPct?: number
-    netMarginPct?: number
-    revenueYoYPct?: number
-    pe?: number
-  }
+  numericIndex: Figures
   sourceSetHash: string
 }
 
 const positive = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n) && n > 0
 const finite = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n)
-
-function compactUsd(value: number): string {
-  const sign = value < 0 ? '−' : ''
-  const abs = Math.abs(value)
-  if (abs >= 1e12) return `${sign}$${(abs / 1e12).toFixed(2)}T`
-  if (abs >= 1e9) return `${sign}$${(abs / 1e9).toFixed(abs >= 100e9 ? 1 : 2)}B`
-  if (abs >= 1e6) return `${sign}$${(abs / 1e6).toFixed(abs >= 100e6 ? 1 : 2)}M`
-  return `${sign}$${abs.toLocaleString('en-US', { maximumFractionDigits: 2 })}`
-}
 
 function fmtPrice(value: number, fx = false): string {
   if (fx) return value.toFixed(4)
@@ -372,6 +351,31 @@ function statementFcf(stmt: AnnualStatement): number | null {
   return ocf - capex
 }
 
+function yearlyRecord(name: string, statements: AnnualStatement[], cite: string): GroundedClaim[] {
+  return statements.toReversed().map((stmt, i, all) => {
+    const m = stmt.metrics
+    const fcf = statementFcf(stmt)
+    const before = all[i + 1]
+    const growth = (now: number | null | undefined, then: number | null | undefined) =>
+      finite(now) && positive(then) ? `, ${fmtPct((now / then - 1) * 100)} on the year before` : ''
+    const share = (n: number | null | undefined) =>
+      finite(n) && positive(m.revenue) ? ` (${((n / m.revenue) * 100).toFixed(1)}% of revenue)` : ''
+    const line = (label: string, n: number | null | undefined) =>
+      `${label} ${finite(n) ? `${usd(n)}${label === 'revenue' ? '' : share(n)}` : 'not reported in SEC data'}`
+    return {
+      type: 'fact',
+      text: `${name}, fiscal year ended ${stmt.end}: ${[
+        line('revenue', m.revenue) + growth(m.revenue, before?.metrics.revenue),
+        line('gross profit', m.grossProfit),
+        line('operating income', m.operatingIncome),
+        line('net income', m.netIncome) + growth(m.netIncome, before?.metrics.netIncome),
+        line('free cash flow', fcf) + growth(fcf, before ? statementFcf(before) : null),
+      ].join('; ')}.`,
+      citationIds: [cite],
+    }
+  })
+}
+
 const llmResearchSchema = z.object({
   summary: z.string().min(5),
   claims: z
@@ -483,21 +487,7 @@ export function validateGroundedClaims(
   return out
 }
 
-function parseScaledNumber(amountStr: string, unitStr?: string): number | null {
-  const cleaned = Number(amountStr.replaceAll(',', ''))
-  if (!Number.isFinite(cleaned)) return null
-  const u = (unitStr ?? '').toLowerCase()
-  if (u === 't' || u === 'trillion') return cleaned * 1e12
-  if (u === 'b' || u === 'billion') return cleaned * 1e9
-  if (u === 'm' || u === 'million') return cleaned * 1e6
-  if (u === 'k' || u === 'thousand') return cleaned * 1e3
-  return cleaned
-}
-
-/**
- * Deterministic numeric fact checker for explicit revenue, margin, price, P/E,
- * and percentage-change statements. Runs in <1 ms with zero LLM calls.
- */
+/** Checks numbers with arithmetic, in under a millisecond and without a language model. */
 export function deterministicClaimCheck(
   claim: string,
   bundle: EvidenceBundle,
@@ -510,157 +500,19 @@ export function deterministicClaimCheck(
       matchedIds: [],
     }
   }
-  const lower = claim.toLowerCase()
-  const num = bundle.numericIndex
-  const ids = bundle.citations.map((c) => c.id)
-  const tolerance = 0.03 // 3% relative tolerance for display rounding
-
-  // Check explicit margin claims (e.g. "gross margin is 46%", "net margin is 25%")
-  const marginMatch = lower.match(
-    /(gross|operating|net)\s+margin[^0-9-]{0,20}(-?\d+(?:\.\d+)?)\s*%/,
+  const { subject, numericIndex } = bundle
+  // Two subjects need two sets of numbers, and an event is about its own filing.
+  if (subject.kind !== 'stock' && subject.kind !== 'coin') return null
+  const company = subject.label.match(/^(\S+) \((.+)\)$/)
+  const names = [subject.id, ...(company ? company.slice(1) : [subject.label])]
+  const found = checkClaim(claim, names, numericIndex)
+  return (
+    found && {
+      verdict: found.supported ? 'supported' : 'contradicted',
+      explanation: found.explanation,
+      matchedIds: found.ids,
+    }
   )
-  if (marginMatch) {
-    const kind = marginMatch[1]
-    const claimed = Number(marginMatch[2])
-    const actual =
-      kind === 'gross'
-        ? num.grossMarginPct
-        : kind === 'operating'
-          ? num.operatingMarginPct
-          : num.netMarginPct
-    if (actual !== undefined) {
-      const diff = Math.abs(actual - claimed)
-      const supported = diff <= 1.2
-      return {
-        verdict: supported ? 'supported' : 'contradicted',
-        explanation: supported
-          ? `Supported by audited SEC 10-K figures: reported ${kind} margin is ${actual.toFixed(1)}% (claim: ${claimed}%).`
-          : `Contradicted by audited SEC 10-K figures: reported ${kind} margin is ${actual.toFixed(1)}%, not ${claimed}%.`,
-        matchedIds: ids.filter((id) => id === 'C2' || id === 'C1'),
-      }
-    }
-  }
-
-  // Check explicit dollar metric claims (revenue, net income, free cash flow)
-  const dollarMatch = lower.match(
-    /(revenue|sales|net income|profit|free cash flow|fcf)[^$0-9-]{0,25}\$?\s*(\d+(?:,\d{3})*(?:\.\d+)?)\s*(t|trillion|b|billion|m|million|k|thousand)?\b/,
-  )
-  if (dollarMatch) {
-    const metricWord = dollarMatch[1]
-    const claimed = parseScaledNumber(dollarMatch[2], dollarMatch[3])
-    const actual =
-      metricWord === 'revenue' || metricWord === 'sales'
-        ? num.revenue
-        : metricWord === 'net income' || metricWord === 'profit'
-          ? num.netIncome
-          : num.fcf
-    if (claimed !== null && actual !== undefined && actual !== 0) {
-      const rel = Math.abs(actual - claimed) / Math.abs(actual)
-      const supported = rel <= tolerance
-      return {
-        verdict: supported ? 'supported' : 'contradicted',
-        explanation: supported
-          ? `Supported by audited SEC 10-K data: latest annual ${metricWord} is ${compactUsd(actual)}.`
-          : `Contradicted by audited SEC 10-K data: latest annual ${metricWord} is ${compactUsd(actual)}, vs. claimed ${compactUsd(claimed)}.`,
-        matchedIds: ids.filter((id) => id === 'C2'),
-      }
-    }
-  }
-
-  // Check explicit P/E claims (e.g. "P/E is 30" or "trades at 30x earnings")
-  const peMatch = lower.match(/(?:p\/e|pe ratio|trailing p\/e)[^0-9]{0,16}(\d+(?:\.\d+)?)\s*x?/)
-  if (peMatch && num.pe !== undefined) {
-    const claimed = Number(peMatch[1])
-    const rel = Math.abs(num.pe - claimed) / num.pe
-    const supported = rel <= 0.06
-    return {
-      verdict: supported ? 'supported' : 'contradicted',
-      explanation: supported
-        ? `Supported: deterministic trailing P/E from current price and audited SEC net income is ${num.pe.toFixed(1)}×.`
-        : `Contradicted: deterministic trailing P/E from current price and audited SEC net income is ${num.pe.toFixed(1)}×, not ${claimed}×.`,
-      matchedIds: ids.filter((id) => id === 'C1' || id === 'C2'),
-    }
-  }
-
-  // Check explicit price claims (e.g. "trading at $210" or "price is above $100")
-  const priceAboveBelow = lower.match(
-    /(above|over|exceeds|below|under)\s+\$\s*(\d+(?:,\d{3})*(?:\.\d+)?)/,
-  )
-  if (priceAboveBelow && num.price !== undefined) {
-    const dir = priceAboveBelow[1]
-    const threshold = Number(priceAboveBelow[2].replaceAll(',', ''))
-    const wantAbove = dir === 'above' || dir === 'over' || dir === 'exceeds'
-    const ok = wantAbove ? num.price > threshold : num.price < threshold
-    return {
-      verdict: ok ? 'supported' : 'contradicted',
-      explanation: ok
-        ? `Supported by latest quote: observed price is ${fmtPrice(num.price)}, which is ${wantAbove ? 'above' : 'below'} $${threshold}.`
-        : `Contradicted by latest quote: observed price is ${fmtPrice(num.price)}, not ${wantAbove ? 'above' : 'below'} $${threshold}.`,
-      matchedIds: ids.filter((id) => id === 'C1'),
-    }
-  }
-
-  return null
-}
-
-async function callFastLlm(
-  cfg: AnalystConfig,
-  systemPrompt: string,
-  userPayload: string,
-  fetcher: typeof fetch,
-): Promise<{ engine: 'gemini' | 'openai'; model: string; text: string } | null> {
-  if (cfg.geminiKey) {
-    const model = cfg.geminiModel || 'gemini-2.5-flash'
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(cfg.geminiKey)}`
-    const response = await fetcher(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      signal: AbortSignal.timeout(12_000),
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: systemPrompt }] },
-        contents: [{ role: 'user', parts: [{ text: userPayload }] }],
-        generationConfig: {
-          temperature: 0.15,
-          maxOutputTokens: 700,
-          responseMimeType: 'application/json',
-        },
-      }),
-    })
-    if (!response.ok) return null
-    const data = (await response.json()) as {
-      candidates?: { content?: { parts?: { text?: string }[] } }[]
-    }
-    const text = data.candidates?.[0]?.content?.parts?.[0]?.text
-    return text ? { engine: 'gemini', model, text } : null
-  }
-  if (cfg.openaiKey) {
-    const model = cfg.openaiModel || 'gpt-4.1-mini'
-    const response = await fetcher('https://api.openai.com/v1/chat/completions', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${cfg.openaiKey}`,
-      },
-      signal: AbortSignal.timeout(12_000),
-      body: JSON.stringify({
-        model,
-        temperature: 0.15,
-        max_tokens: 900,
-        response_format: { type: 'json_object' },
-        messages: [
-          { role: 'system', content: systemPrompt },
-          { role: 'user', content: userPayload },
-        ],
-      }),
-    })
-    if (!response.ok) return null
-    const data = (await response.json()) as {
-      choices?: { message?: { content?: string } }[]
-    }
-    const text = data.choices?.[0]?.message?.content
-    return text ? { engine: 'openai', model, text } : null
-  }
-  return null
 }
 
 const researchSystemPrompt = `You are Ticker's evidence-grounded financial research assistant.
@@ -701,7 +553,7 @@ Rules:
 2. NEVER invent numbers, rankings, or tickers outside "candidates". Reuse exact supplied figures.
 3. NEVER give personalized buy/sell advice or tell the user which asset to purchase.
 4. Every leader entry MUST use an exact symbol from "candidates" and its matching citationId from "citations".
-5. Respond ONLY with valid JSON: {"headline":string,"leaders":[{"symbol":string,"metricHighlight":string,"rationale":string,"citationId":string}],"tradeoffs":[string],"watchNext":[string]}. Each tradeoff and watchNext entry must be a concise plain-English sentence.`
+5. Respond ONLY with valid JSON: {"headline":string,"leaders":[{"symbol":string,"metricHighlight":string,"rationale":string,"citationId":string}],"tradeoffs":[string],"watchNext":[string]}. Give each candidate one leader entry with a rationale of at most 15 words. Give at most two tradeoffs and two watchNext entries, each one short plain-English sentence.`
 
 export function createAnalyst({
   config,
@@ -740,6 +592,7 @@ export function createAnalyst({
     const citations: Citation[] = []
     const calculations: CalculationCard[] = []
     const facts: GroundedClaim[] = []
+    const record: GroundedClaim[] = []
     const uncertainties: string[] = []
     const numericIndex: EvidenceBundle['numericIndex'] = {}
     const addCitation = (c: Omit<Citation, 'id'>) => {
@@ -807,6 +660,7 @@ export function createAnalyst({
           citations,
           calculations,
           facts,
+          record,
           uncertainties,
           numericIndex,
           sourceSetHash: hash,
@@ -837,8 +691,10 @@ export function createAnalyst({
             asOf: priceAsOf,
           })
           numericIndex.price = price
+          numericIndex.priceId = cPrice
           if (detail.quote?.change !== null && detail.quote?.change !== undefined) {
             numericIndex.changePct = detail.quote.change
+            numericIndex.changeOver = 'since the previous close'
             calculations.push({
               label: 'Latest quote',
               value: fmtPrice(price, isFx),
@@ -894,36 +750,44 @@ export function createAnalyst({
             asOf: annual.filed,
             url: annual.url,
           })
+          record.push(...yearlyRecord(resolved.label, statements, cSec))
+          numericIndex.annualId = cSec
+          numericIndex.years = statements.map((stmt) => ({
+            end: stmt.end,
+            revenue: stmt.metrics.revenue,
+            netIncome: stmt.metrics.netIncome,
+            grossProfit: stmt.metrics.grossProfit,
+            operatingIncome: stmt.metrics.operatingIncome,
+            fcf: statementFcf(stmt) ?? undefined,
+          }))
           const m = latestStmt?.metrics
+          if (positive(price) && positive(m?.dilutedShares) && !isFx)
+            numericIndex.marketCap = price * m.dilutedShares
           if (m) {
             if (positive(m.revenue)) {
-              numericIndex.revenue = m.revenue
+              let yoy: number | undefined
               let yoyDetail = `FY ended ${annual.end}`
               if (positive(priorStmt?.metrics.revenue)) {
-                const yoy =
-                  ((m.revenue - priorStmt.metrics.revenue) / priorStmt.metrics.revenue) * 100
-                numericIndex.revenueYoYPct = yoy
+                yoy = ((m.revenue - priorStmt.metrics.revenue) / priorStmt.metrics.revenue) * 100
                 yoyDetail = `${fmtPct(yoy)} YoY`
               }
               calculations.push({
                 label: 'Annual revenue',
-                value: compactUsd(m.revenue),
+                value: usd(m.revenue),
                 detail: yoyDetail,
                 citationId: cSec,
               })
               facts.push({
                 type: 'fact',
-                text: `Audited SEC ${annual.form} (ended ${annual.end}) reported ${compactUsd(m.revenue)} in revenue${numericIndex.revenueYoYPct !== undefined ? ` (${fmtPct(numericIndex.revenueYoYPct)} YoY)` : ''}.`,
+                text: `Audited SEC ${annual.form} (ended ${annual.end}) reported ${usd(m.revenue)} in revenue${yoy !== undefined ? ` (${fmtPct(yoy)} YoY)` : ''}.`,
                 citationIds: [cSec],
               })
             }
             if (finite(m.netIncome)) {
-              numericIndex.netIncome = m.netIncome
               const netMargin = positive(m.revenue) ? (m.netIncome / m.revenue) * 100 : null
-              if (netMargin !== null) numericIndex.netMarginPct = netMargin
               calculations.push({
                 label: 'Net income',
-                value: compactUsd(m.netIncome),
+                value: usd(m.netIncome),
                 detail:
                   netMargin !== null
                     ? `${netMargin.toFixed(1)}% net margin`
@@ -932,23 +796,19 @@ export function createAnalyst({
               })
             }
             if (finite(m.grossProfit) && positive(m.revenue)) {
-              numericIndex.grossMarginPct = (m.grossProfit / m.revenue) * 100
+              const grossMargin = (m.grossProfit / m.revenue) * 100
               calculations.push({
                 label: 'Gross margin',
-                value: `${numericIndex.grossMarginPct.toFixed(1)}%`,
-                detail: `${compactUsd(m.grossProfit)} gross profit`,
+                value: `${grossMargin.toFixed(1)}%`,
+                detail: `${usd(m.grossProfit)} gross profit`,
                 citationId: cSec,
               })
             }
-            if (finite(m.operatingIncome) && positive(m.revenue)) {
-              numericIndex.operatingMarginPct = (m.operatingIncome / m.revenue) * 100
-            }
             const fcf = latestStmt ? statementFcf(latestStmt) : null
             if (fcf !== null) {
-              numericIndex.fcf = fcf
               calculations.push({
                 label: 'Free cash flow',
-                value: compactUsd(fcf),
+                value: usd(fcf),
                 detail: positive(m.revenue)
                   ? `${((fcf / m.revenue) * 100).toFixed(1)}% FCF margin`
                   : 'OCF − CapEx',
@@ -962,12 +822,12 @@ export function createAnalyst({
               calculations.push({
                 label: 'Trailing P/E',
                 value: `${pe.toFixed(1)}×`,
-                detail: `${compactUsd(mcap)} implied mkt cap`,
+                detail: `${usd(mcap)} implied mkt cap`,
                 citationId: cPrice ?? cSec,
               })
               facts.push({
                 type: 'fact',
-                text: `At ${fmtPrice(price)} across ${(m.dilutedShares / 1e9).toFixed(2)}B diluted shares, implied market cap is ${compactUsd(mcap)} (${pe.toFixed(1)}× trailing SEC net income).`,
+                text: `At ${fmtPrice(price)} across ${(m.dilutedShares / 1e9).toFixed(2)}B diluted shares, implied market cap is ${usd(mcap)} (${pe.toFixed(1)}× trailing SEC net income).`,
                 citationIds: cPrice ? [cPrice, cSec] : [cSec],
               })
             }
@@ -1006,7 +866,11 @@ export function createAnalyst({
           asOf: quote.updatedAt,
         })
         numericIndex.price = quote.price
-        if (quote.change24h !== null) numericIndex.changePct = quote.change24h
+        numericIndex.priceId = cQuote
+        if (quote.change24h !== null) {
+          numericIndex.changePct = quote.change24h
+          numericIndex.changeOver = 'over the past 24 hours'
+        }
         calculations.push({
           label: 'Spot price',
           value: fmtPrice(quote.price),
@@ -1076,6 +940,7 @@ export function createAnalyst({
       citations,
       calculations: calculations.slice(0, 6),
       facts: facts.slice(0, 6),
+      record,
       uncertainties,
       numericIndex,
       sourceSetHash,
@@ -1099,6 +964,7 @@ export function createAnalyst({
     const citations: Citation[] = []
     const calculations: CalculationCard[] = []
     const facts: GroundedClaim[] = []
+    const record: GroundedClaim[] = []
     const uncertainties: string[] = []
 
     const merge = (b: EvidenceBundle, tag: string) => {
@@ -1120,6 +986,9 @@ export function createAnalyst({
           ...fact,
           citationIds: fact.citationIds.map((id) => idMap.get(id) ?? id),
         })
+      }
+      for (const fact of b.record.slice(0, 3)) {
+        record.push({ ...fact, citationIds: fact.citationIds.map((id) => idMap.get(id) ?? id) })
       }
       for (const u of b.uncertainties) uncertainties.push(`${tag}: ${u}`)
     }
@@ -1144,6 +1013,7 @@ export function createAnalyst({
       citations,
       calculations: calculations.slice(0, 6),
       facts: facts.slice(0, 6),
+      record,
       uncertainties: uncertainties.slice(0, 4),
       numericIndex: first.numericIndex,
       sourceSetHash,
@@ -1253,7 +1123,7 @@ export function createAnalyst({
             subject: bundle.subject.label,
             ...(priorTurns.length ? { recentConversation: priorTurns } : {}),
             calculations: bundle.calculations,
-            facts: bundle.facts,
+            facts: [...bundle.facts, ...bundle.record],
             citations: bundle.citations.map(({ id, label, source, asOf: t }) => ({
               id,
               label,
@@ -1417,7 +1287,7 @@ export function createAnalyst({
           claim,
           subject: bundle.subject.label,
           calculations: bundle.calculations,
-          facts: bundle.facts,
+          facts: [...bundle.facts, ...bundle.record],
           citations: bundle.citations.map(({ id, label, source, asOf: t }) => ({
             id,
             label,
@@ -1575,7 +1445,7 @@ export function createAnalyst({
             })),
             primaryEvidence: {
               calculations: bundle.calculations,
-              facts: bundle.facts,
+              facts: [...bundle.facts, ...bundle.record],
               citations: bundle.citations.map(({ id, label, source, asOf: t }) => ({
                 id,
                 label,
@@ -1815,7 +1685,7 @@ export function createAnalyst({
               catalysts,
             },
             calculations: calculations.slice(0, 6),
-            facts: bundle.facts,
+            facts: [...bundle.facts, ...bundle.record],
             citations: annotatedCitations.map(({ id, label, source, asOf: t, isNew }) => ({
               id,
               label,

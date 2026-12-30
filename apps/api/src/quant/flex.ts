@@ -94,6 +94,8 @@ export function prepare(
 export type Run = Replay & {
   /** Share of the account in each coin once the orders of every hour were filled. */
   weights: Float64Array[]
+  /** The account at the start of every hour, and at the end. */
+  values: number[]
   /** Cost of the round trips opened in every hour, as a share of the account. */
   charges: Float64Array
   /** Buy signals that led to no trade. */
@@ -119,6 +121,7 @@ export function simulate(
   const end = indexAt(clock, to)
   const a = openAccount(from, startMoney)
   const daily = [a.start]
+  const values: number[] = []
   const skipped = { money: 0, small: 0, price: 0 }
   const weights = ready.map(() => new Float64Array(end - first))
   const charges = new Float64Array(end - first)
@@ -192,6 +195,7 @@ export function simulate(
       commit({ type: 'check', at, marks, funding })
     }
     if (at % day === 0 && i > first) daily.push(equity(a))
+    values.push(equity(a))
     // Funding shrinks the account but not the position, so a full account can read 110% invested.
     exposure += Math.min(1, invested(a) / equity(a))
     if (i === end) break
@@ -271,6 +275,7 @@ export function simulate(
     haltedAt: null,
     latchedDays: 0,
     weights,
+    values,
     charges,
     skipped,
   }

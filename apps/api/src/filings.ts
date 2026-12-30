@@ -2,7 +2,8 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { z } from 'zod'
 
 // CIKs checked against sec.gov/files/company_tickers.json on 2026-12-23.
-export const issuers = [
+// `before` is the registration that holds a company's annual reports from before it moved.
+export const issuers: { symbol: string; company: string; cik: number; before?: number }[] = [
   { symbol: 'AAPL', company: 'Apple', cik: 320193 },
   { symbol: 'NVDA', company: 'NVIDIA', cik: 1045810 },
   { symbol: 'MSFT', company: 'Microsoft', cik: 789019 },
@@ -25,7 +26,7 @@ export const issuers = [
   { symbol: 'PLD', company: 'Prologis', cik: 1045609 },
   { symbol: 'V', company: 'Visa', cik: 1403161 },
   { symbol: 'WMT', company: 'Walmart', cik: 104169 },
-  { symbol: 'XOM', company: 'Exxon Mobil', cik: 2115436 },
+  { symbol: 'XOM', company: 'Exxon Mobil', cik: 2115436, before: 34088 },
   { symbol: 'CAT', company: 'Caterpillar', cik: 18230 },
 ]
 type Issuer = (typeof issuers)[number]

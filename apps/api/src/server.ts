@@ -26,6 +26,7 @@ const {
   OPENAI_API_KEY,
   openai_api_key,
   OPENAI_MODEL,
+  QUANT_AI_DAILY_CALLS,
   TIINGO_DEVICE_IP,
 } = config(process.env)
 const token = TIINGO_API_KEY || TINGO_API_KEY
@@ -48,14 +49,10 @@ const research = preview
     })
   : undefined
 const metrics = createMetrics()
+const ai = { geminiKey, geminiModel: GEMINI_MODEL, openaiKey, openaiModel: OPENAI_MODEL }
 const analyst = preview
   ? createAnalyst({
-      config: {
-        geminiKey,
-        geminiModel: GEMINI_MODEL,
-        openaiKey,
-        openaiModel: OPENAI_MODEL,
-      },
+      config: ai,
       research,
       feed,
       crypto,
@@ -64,11 +61,14 @@ const analyst = preview
     })
   : undefined
 const screener = research ? createScreener({ research, feed }) : undefined
-const quant = preview ? createQuant({ say: console.log }) : undefined
+const quant = preview
+  ? createQuant({ say: console.log, ai, dailyCalls: QUANT_AI_DAILY_CALLS })
+  : undefined
 const api = createApi(feed, market, crypto, news, research, analyst, screener, metrics, quant)
 await api.listen({ host: HOST, port: PORT })
 // Only the server that owns the port may continue a paper run.
 quant?.bot.begin()
+quant?.follow.watch()
 console.log('Ticker API listening on port', PORT)
 if (preview) {
   console.log('Private market summary:', market ? 'one device enabled' : 'off')

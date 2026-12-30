@@ -5,6 +5,16 @@ import Plus from 'lucide-react-native/icons/plus'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ActivityIndicator, Pressable, Text, View } from 'react-native'
 import Svg, { Path } from 'react-native-svg'
+import { sendDraft } from './agents'
+import {
+  AgentsPage,
+  FollowPage,
+  FollowRows,
+  FollowStart,
+  IdeaPage,
+  useAgents,
+  useFollow,
+} from './agents-ui'
 import { apiOrigin } from './api'
 import { when } from './crypto'
 import { usePreview } from './crypto-ui'
@@ -28,9 +38,11 @@ import {
   type Kind,
   keyOf,
   kinds,
+  lastText,
   markers,
   missing,
   nearbyText,
+  nextText,
   oftenText,
   outcome,
   parseInfo,
@@ -42,8 +54,10 @@ import {
   sizes,
   startFor,
   step,
+  type Tested,
   templates,
 } from './flex'
+import { FirstSteps, GuidePage } from './guide-ui'
 import { PairChart } from './pair-chart'
 import { capital, count, exact, holdTime, monthYear, pairOf, pct, usd, utcDay } from './quant'
 import {
@@ -68,19 +82,31 @@ export type FlexPage =
   | { kind: 'flex-build' }
   | { kind: 'flex-rule'; part: 'buy' | 'sell'; index: number | null }
   | { kind: 'flex-result'; from: 'list' | 'build' }
+  | { kind: 'flex-guide'; from: 'lab' | 'flex' }
+  | { kind: 'flex-agents' }
+  | { kind: 'flex-idea'; trial: string }
+  | { kind: 'flex-follow'; id: string }
 
 const store = sessionStore(SecureStore)
 
 /** The strategy being edited, the test being run, and the tests kept on this phone. */
-export function useFlex(userId: string, attempt: number, enabled: boolean) {
+export function useFlex(userId: string, attempt: number, page?: FlexPage) {
+  const enabled = !!page
   const key = `ticker.flex.${userId}`
   const info = usePreview('quant/flex', parseInfo, attempt, enabled)
+  const agents = useAgents(attempt, page?.kind === 'flex-agents' || page?.kind === 'flex-idea')
+  const follow = useFollow(
+    attempt,
+    page?.kind === 'flex' || page?.kind === 'flex-follow' || page?.kind === 'flex-result',
+  )
   const [saved, setSaved] = useState<FlexStore | null>(null)
   const [draft, edit] = useState<Draft>(blank)
   const [test, setTest] = useState<{
     draft: Draft
     busy: boolean
     result?: Appraisal
+    /** The test before this one, so a change can be compared with it. */
+    last?: Tested
     error?: string
   }>()
   const [error, warn] = useState('')
@@ -139,9 +165,10 @@ export function useFlex(userId: string, attempt: number, enabled: boolean) {
     try {
       await loading.current
       const ideas = ideasWith(latest.current, next.idea)
+      const last = latest.current.tests.find((t) => keyOf(t.idea) !== keyOf(next.idea))
       const result = await sendFlex(apiOrigin(), next.idea, ideas, mine.signal)
       if (running.current !== mine) return
-      setTest({ draft: next, busy: false, result })
+      setTest({ draft: next, busy: false, result, last })
       save(remember(latest.current, next, result, Date.now()))
     } catch (e) {
       if (running.current !== mine) return
@@ -156,6 +183,8 @@ export function useFlex(userId: string, attempt: number, enabled: boolean) {
   }
   return {
     info,
+    agents,
+    follow,
     saved,
     draft,
     edit,
@@ -195,9 +224,32 @@ export function FlexScreen({
   open,
   refresh,
 }: { page: FlexPage; flex: FlexHandle; refresh: () => void } & Go) {
+  function testNow(next: Draft) {
+    flex.edit(next)
+    void flex.run(next)
+    open({ kind: 'flex-result', from: 'list' })
+  }
   if (page.kind === 'flex-result')
     return <ResultPage flex={flex} from={page.from} back={back} open={open} />
   if (page.kind === 'flex-build') return <BuildPage flex={flex} back={back} open={open} />
+  if (page.kind === 'flex-guide')
+    return (
+      <GuidePage back={back} start={page.from === 'lab' ? () => open({ kind: 'flex' }) : back} />
+    )
+  if (page.kind === 'flex-agents')
+    return (
+      <AgentsPage
+        agents={flex.agents}
+        ideas={flex.saved?.ideas ?? 0}
+        back={back}
+        open={open}
+        refresh={refresh}
+      />
+    )
+  if (page.kind === 'flex-idea')
+    return <IdeaPage agents={flex.agents} trial={page.trial} back={back} test={testNow} />
+  if (page.kind === 'flex-follow')
+    return <FollowPage follow={flex.follow} id={page.id} back={back} test={testNow} />
   if (page.kind === 'flex-rule')
     return <RulePage flex={flex} part={page.part} index={page.index} back={back} />
   return <HomePage flex={flex} back={back} open={open} refresh={refresh} />
@@ -244,8 +296,8 @@ function HomePage({ flex, back, open, refresh }: { flex: FlexHandle; refresh: ()
   const c = useColors()
   const { info, saved, edit } = flex
   const { data, note, loading } = info
-  function begin({ name, idea }: Draft) {
-    edit({ name, idea })
+  function begin({ name, idea, written }: Draft) {
+    edit({ name, idea, written })
     open({ kind: 'flex-build' })
   }
   const starts = data ? (
@@ -328,10 +380,105 @@ function HomePage({ flex, back, open, refresh }: { flex: FlexHandle; refresh: ()
           quant -- sync” to download them.
         </StyledText>
       ) : null}
+      {data && saved && flex.follow.view ? (
+        <FirstSteps
+          tested={saved.tests.length > 0}
+          ideas={saved.ideas}
+          followed={flex.follow.view.runs.length > 0}
+          typed={data.ai}
+          more={() => open({ kind: 'flex-guide', from: 'flex' })}
+        />
+      ) : null}
+      {data?.ai ? <Describe write={begin} /> : null}
+      <FollowRows follow={flex.follow} open={open} />
       {tests}
       {starts}
+      {data?.ai ? <AgentsCard open={open} /> : null}
       {data ? <Method info={data} /> : null}
     </Screen>
+  )
+}
+
+/** The way in to the research agents. */
+export function AgentsCard({ open }: { open: Go['open'] }) {
+  const c = useColors()
+  return (
+    <Card onPress={() => open({ kind: 'flex-agents' })} hint="Opens the research agents">
+      <View style={s.row}>
+        <StyledText as="title">Research agents</StyledText>
+        <ChevronRight size={17} color={c.muted} />
+      </View>
+      <StyledText>
+        A researcher suggests ideas, code tests them on past prices, and a skeptic argues back.
+      </StyledText>
+    </Card>
+  )
+}
+
+const examples = [
+  'Buy Solana after it falls 6% in a day, sell after 3 days',
+  'Hold Ethereum only while it’s above its 100-day average',
+]
+
+/** Type an idea in everyday words and get rules to check and test. */
+function Describe({ write }: { write: (draft: Draft) => void }) {
+  const [words, setWords] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, warn] = useState('')
+  const mine = useRef<AbortController | null>(null)
+  useEffect(() => () => mine.current?.abort(), [])
+  async function send() {
+    const controller = new AbortController()
+    mine.current = controller
+    const timer = setTimeout(() => controller.abort(), 95000)
+    setBusy(true)
+    warn('')
+    try {
+      const made = await sendDraft(apiOrigin(), { text: words.trim() }, controller.signal)
+      if (mine.current !== controller) return
+      const { name, strategy, assumed, left } = made
+      write({ name, idea: strategy, written: { assumed, left } })
+    } catch (e) {
+      warn(e instanceof FlexRefused ? e.message : 'Couldn’t reach the Ticker API. Try again.')
+    } finally {
+      clearTimeout(timer)
+      setBusy(false)
+    }
+  }
+  return (
+    <View style={{ gap: 12 }}>
+      <Field
+        label="Describe your idea"
+        placeholder="Buy Bitcoin when it drops 5% in a day, sell when I’m up 10%"
+        value={words}
+        onChangeText={setWords}
+        multiline
+        maxLength={500}
+        autoCapitalize="sentences"
+        autoCorrect
+      />
+      {error ? <Notice message={error} /> : null}
+      <Button
+        label="Turn it into rules"
+        busy={busy}
+        disabled={busy || words.trim().length < 8}
+        onPress={() => void send()}
+      />
+      <StyledText>AI writes the rules. You check them before anything is tested.</StyledText>
+      {words ? null : (
+        <View style={{ gap: 8 }}>
+          <StyledText>Or start from one of these:</StyledText>
+          {examples.map((text) => (
+            <Line
+              key={text}
+              title={text}
+              hint="Puts this example in the box"
+              onPress={() => setWords(text)}
+            />
+          ))}
+        </View>
+      )}
+    </View>
   )
 }
 
@@ -469,6 +616,20 @@ function BuildPage({ flex, back, open }: { flex: FlexHandle } & Go) {
       }
     >
       <Heading title={draft.name.trim() || blank.name} note={describe(x)} />
+      {draft.written ? (
+        <Card>
+          <StyledText as="body">Is this what you meant? Change anything that isn’t.</StyledText>
+          {draft.written.left.length ? (
+            <StyledText>
+              Check these parts, because the rules may not cover them:{' '}
+              {draft.written.left.join('. ')}.
+            </StyledText>
+          ) : null}
+          {draft.written.assumed.length ? (
+            <StyledText>Filled in for you: {draft.written.assumed.join('. ')}.</StyledText>
+          ) : null}
+        </Card>
+      ) : null}
       <Section title="Coins">
         <Chips
           items={all}
@@ -747,7 +908,24 @@ function ResultPage({ flex, from, back, open }: { flex: FlexHandle; from: 'list'
           </Text>
         </View>
       ) : null}
-      {result ? <Result key={keyOf(draft.idea)} r={result} x={draft.idea} /> : null}
+      {result ? (
+        <Result
+          key={keyOf(draft.idea)}
+          r={result}
+          x={draft.idea}
+          last={from === 'build' ? test.last : undefined}
+        />
+      ) : null}
+      {result?.checks.length ? (
+        <FollowStart
+          follow={flex.follow}
+          draft={draft}
+          ideas={flex.saved?.ideas ?? 1}
+          failed={result.checks.filter((k) => !k.passed).length}
+          pace={{ trades: result.result.trades, days: result.days }}
+          open={open}
+        />
+      ) : null}
       {result ? (
         <Link
           label="Remove from your tests"
@@ -763,7 +941,7 @@ function ResultPage({ flex, from, back, open }: { flex: FlexHandle; from: 'list'
 
 const names: [string, string] = ['Your strategy', 'Just holding']
 
-function Result({ r, x }: { r: Appraisal; x: Idea }) {
+function Result({ r, x, last }: { r: Appraisal; x: Idea; last?: Tested }) {
   const c = useColors()
   const { result, hold, luck, nearby } = r
   const said = outcome(r, x)
@@ -799,6 +977,8 @@ function Result({ r, x }: { r: Appraisal; x: Idea }) {
         ) : null}
         <StyledText as="headline">{said.title}</StyledText>
         <StyledText as="body">{said.text}</StyledText>
+        {last && traded ? <StyledText>{lastText(r, last)}</StyledText> : null}
+        <StyledText>{nextText(r)}</StyledText>
       </Card>
       {traded ? (
         <>

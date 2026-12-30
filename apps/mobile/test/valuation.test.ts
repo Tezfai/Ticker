@@ -9,6 +9,7 @@ import {
   formatCompactUsd,
   formatMultiple,
   formatPercent,
+  missingFigures,
   runDcfScenario,
   statementFcf,
 } from '../src/valuation'
@@ -19,6 +20,24 @@ const mkYear = (year: number, metrics: AnnualStatement['metrics']): AnnualStatem
   form: '10-K',
   url: `https://www.sec.gov/Archives/edgar/data/320193/0000320193${String(year).slice(-2)}000100/0000320193-${String(year).slice(-2)}-000100-index.htm`,
   metrics,
+})
+
+test('a statement names the figures it lacks', () => {
+  const full = {
+    revenue: 100,
+    grossProfit: 40,
+    operatingIncome: 20,
+    netIncome: 10,
+    operatingCashFlow: 15,
+    capex: 5,
+    liabilities: 50,
+    dilutedShares: 10,
+  }
+  assert.equal(missingFigures(mkYear(2025, full)), null)
+  const { capex: _capex, ...noCapex } = full
+  assert.match(missingFigures(mkYear(2025, noCapex)) ?? '', /no free cash flow in/)
+  const { grossProfit: _gross, ...bank } = noCapex
+  assert.match(missingFigures(mkYear(2025, bank)) ?? '', /no gross profit or free cash flow in/)
 })
 
 test('compact USD, multiples and percent formatters are deterministic', () => {

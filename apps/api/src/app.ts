@@ -1,4 +1,4 @@
-import Fastify from 'fastify'
+import Fastify, { type FastifyReply } from 'fastify'
 import { z } from 'zod'
 import type { AnalystService } from './analyst.js'
 import { CryptoPaused, type CryptoSource } from './crypto.js'
@@ -9,6 +9,7 @@ import type { NewsSource } from './news.js'
 import { Busy } from './quant/appraise.js'
 import { Refused, runDays } from './quant/bot.js'
 import { strategy } from './quant/flex.js'
+import { followDays } from './quant/follow.js'
 import type { QuantService } from './quant/index.js'
 import { boards, instruments, type ResearchSource } from './research.js'
 import type { ScreenerService } from './screener.js'
@@ -109,6 +110,27 @@ const flexTest = z.strictObject({
   /** Different ideas tried so far on this phone. The bar for luck rises with it. */
   ideas: z.number().int().min(1).max(100000),
 })
+
+const ideaText = z.strictObject({ text: z.string().trim().min(8).max(500) })
+
+const deskCommand = z.strictObject({
+  topic: z.string().trim().max(200).default(''),
+  ideas: z.number().int().min(0).max(100000),
+})
+
+const runId = z.string().regex(/^\d{4}-\d\d-\d\d-\d+$/)
+const followCommand = z.discriminatedUnion('action', [
+  z.strictObject({
+    action: z.literal('start'),
+    name: z.string().trim().min(1).max(40),
+    strategy,
+    ideas: z.number().int().min(1).max(100000),
+    days: z.literal(followDays),
+  }),
+  z.strictObject({ action: z.literal('extend'), id: runId, days: z.literal(followDays) }),
+  z.strictObject({ action: z.literal('stop'), id: runId }),
+])
+const coachCommand = z.strictObject({ id: runId })
 
 /** This computer or its home network. Reads the socket, because headers can be forged. */
 export const isNearby = (address = '') =>
@@ -322,7 +344,7 @@ export function createApi(
     reply.header('Cache-Control', 'private, no-store')
     if (!quant) return reply.code(404).send({ error: 'quant_disabled' })
     try {
-      return quant.flex.info()
+      return { ...quant.flex.info(), ai: quant.assistant.ready }
     } catch {
       return reply.code(503).send({ error: 'quant_unavailable' })
     }
@@ -341,6 +363,55 @@ export function createApi(
       if (error instanceof Busy) return reply.code(429).send({ error: 'busy' })
       return reply.code(503).send({ error: 'quant_unavailable' })
     }
+  })
+  /** Reads and changes answer alike: a refusal says why, and a fault gives nothing away. */
+  const lab = async (reply: FastifyReply, work: (quant: QuantService) => unknown) => {
+    reply.header('Cache-Control', 'private, no-store')
+    if (!quant) return reply.code(404).send({ error: 'quant_disabled' })
+    try {
+      return await work(quant)
+    } catch (error) {
+      if (error instanceof Refused)
+        return reply.code(409).send({ error: 'refused', message: error.message })
+      if (error instanceof Busy) return reply.code(429).send({ error: 'busy' })
+      return reply.code(503).send({ error: 'quant_unavailable' })
+    }
+  }
+  /** The same for a change, which only this computer or its home network may ask for. */
+  const change = <T>(
+    path: string,
+    body: z.ZodType<T>,
+    work: (quant: QuantService, body: T) => unknown,
+  ) =>
+    api.post(path, async (request, reply) => {
+      if (!isNearby(request.raw.socket.remoteAddress))
+        return reply.code(404).send({ error: 'quant_disabled' })
+      const parsed = body.safeParse(request.body)
+      if (!parsed.success) return reply.code(400).send({ error: 'invalid_request' })
+      return lab(reply, (quant) => work(quant, parsed.data))
+    })
+  /** Each followed strategy with the coach's last word on it. */
+  const followed = async (q: QuantService) => {
+    const { runs, ...rest } = await q.follow.view()
+    return {
+      ...rest,
+      coach: q.assistant.ready,
+      runs: runs.map((r) => ({ ...r, review: q.coach.latest(r.id) })),
+    }
+  }
+  api.get('/v1/quant/agents', (_request, reply) => lab(reply, (q) => q.desk.view()))
+  change('/v1/quant/agents', deskCommand, (q, x) => q.desk.start(x.topic, x.ideas))
+  change('/v1/quant/draft', ideaText, (q, x) => q.assistant.draft(x.text))
+  api.get('/v1/quant/follow', (_request, reply) => lab(reply, followed))
+  change('/v1/quant/follow', followCommand, async (q, x) => {
+    if (x.action === 'start') await q.follow.start(x)
+    else if (x.action === 'extend') await q.follow.extend(x.id, x.days)
+    else await q.follow.stop(x.id)
+    return followed(q)
+  })
+  change('/v1/quant/coach', coachCommand, async (q, x) => {
+    await q.coach.review(x.id)
+    return followed(q)
   })
   api.get('/v1/screener', async (_request, reply) => {
     reply.header('Cache-Control', 'private, no-store')

@@ -7,6 +7,7 @@ import {
   maybe,
   num,
   one,
+  pct,
   type Read,
   shape,
   text,
@@ -416,7 +417,12 @@ const base: Idea = {
   every: 4,
   year: null,
 }
-export type Draft = { name: string; idea: Idea }
+export type Draft = {
+  name: string
+  idea: Idea
+  /** Set when the rules came from a sentence: what was filled in, and what could not be used. */
+  written?: { assumed: string[]; left: string[] }
+}
 export const blank: Draft = { name: 'My strategy', idea: base }
 
 /** Well-known starting points. None of them is a recommendation, and most do badly. */
@@ -512,7 +518,7 @@ const condition: Read<Condition> = (v) => {
   const { kind } = shape({ kind: one(...(Object.keys(readers) as Kind[])) })(v)
   return readers[kind](v)
 }
-const readIdea: Read<Idea> = shape({
+export const readIdea: Read<Idea> = shape({
   coins: list(text),
   buy: list(condition),
   buyAll: flag,
@@ -602,6 +608,8 @@ export const forget = (store: FlexStore, key: string): FlexStore => ({
 
 const info = shape({
   ready: flag,
+  /** Whether the API can turn a sentence into rules. */
+  ai: flag,
   from: num,
   to: num,
   start: num,
@@ -685,17 +693,19 @@ export const parseAppraisal: Read<Appraisal> = appraisal
 /** The API understood the test and said no, with a reason worth showing. */
 export class FlexRefused extends Error {}
 
-export async function sendFlex(
+/** Ask the lab to do something. A refusal carries the API's own reason. */
+export async function postLab<T>(
   origin: string | undefined,
-  strategy: Idea,
-  ideas: number,
+  path: string,
+  body: object,
+  parse: Read<T>,
   signal?: AbortSignal,
-): Promise<Appraisal> {
+): Promise<T> {
   if (!origin) throw new Error('Missing API address')
-  const response = await fetch(`${origin}/v1/quant/flex`, {
+  const response = await fetch(`${origin}/v1/quant/${path}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ strategy, ideas }),
+    body: JSON.stringify(body),
     signal,
     cache: 'no-store',
     redirect: 'error',
@@ -704,9 +714,16 @@ export async function sendFlex(
     throw new FlexRefused(shape({ message: text })(await response.json()).message)
   if (response.status === 429)
     throw new FlexRefused('Other tests are still running. Try again in a moment.')
-  if (!response.ok) throw new Error(`Flex bot responded ${response.status}`)
-  return parseAppraisal(await response.json())
+  if (!response.ok) throw new Error(`Quant Lab responded ${response.status}`)
+  return parse(await response.json())
 }
+
+export const sendFlex = (
+  origin: string | undefined,
+  strategy: Idea,
+  ideas: number,
+  signal?: AbortSignal,
+) => postLab(origin, 'flex', { strategy, ideas }, parseAppraisal, signal)
 
 const never = (r: Appraisal) => !r.result.trades && !r.result.stillOpen
 
@@ -729,6 +746,26 @@ export function outcome(r: Appraisal, x: Idea): { title: string; text: string } 
     title,
     text: doubt ?? 'It passed every check. That is rare, and it still only describes the past.',
   }
+}
+
+/** What to do after reading a result, so nobody is left with only a number. */
+export function nextText(r: Appraisal) {
+  if (never(r))
+    return 'Next: press “Change it and test again” and make a buying rule easier to meet.'
+  const failed = r.checks.filter((c) => !c.passed).length
+  return failed
+    ? `Next: read the ${failed === 1 ? 'failed check' : 'failed checks'} below, then change one thing and test again.`
+    : 'Next: follow it on live prices, at the end of this page.'
+}
+
+/** This test beside the one before it. More profit alone is not called better. */
+export function lastText(r: Appraisal, last: Tested) {
+  const passed = r.checks.filter((c) => c.passed).length
+  const before = last.checks
+    ? `${pct(last.netPct)} with ${last.passed} of ${last.checks} checks passed`
+    : 'it never bought anything'
+  const now = `${pct(r.result.netPct)} with ${passed}`
+  return `Your last test: ${before}. This one: ${now}.`
 }
 
 function whyNever(r: Appraisal, x: Idea) {

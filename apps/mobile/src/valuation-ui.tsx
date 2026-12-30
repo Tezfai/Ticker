@@ -20,6 +20,7 @@ import {
   formatCompactUsd,
   formatMultiple,
   formatPercent,
+  missingFigures,
   runDcfScenario,
   type ScenarioPreset,
   statementFcf,
@@ -817,6 +818,11 @@ export function FinancialsLab({
                       </Text>
                     </View>
                   ))}
+                {missingFigures(selectedStmt) ? (
+                  <Text style={[s.small, { color: c.muted, paddingTop: 4 }]}>
+                    {missingFigures(selectedStmt)}
+                  </Text>
+                ) : null}
               </View>
             ) : null}
           </View>

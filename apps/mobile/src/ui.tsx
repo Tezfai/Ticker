@@ -348,7 +348,13 @@ export function Field({
   return (
     <View style={{ gap: 9 }}>
       <Text style={[s.label, { color: c.ink }]}>{label}</Text>
-      <View style={[s.field, { borderColor: focus ? c.accent : c.line, backgroundColor: c.panel }]}>
+      <View
+        style={[
+          s.field,
+          { borderColor: focus ? c.accent : c.line, backgroundColor: c.panel },
+          props.multiline && { paddingVertical: 14 },
+        ]}
+      >
         {icon}
         <TextInput
           accessibilityLabel={label}
@@ -358,7 +364,10 @@ export function Field({
           selectionColor={c.accent}
           {...props}
           secureTextEntry={password && !visible}
-          style={{ color: c.ink, fontSize: 16, flex: 1, padding: 0, minHeight: 50 }}
+          style={[
+            { color: c.ink, fontSize: 16, flex: 1, padding: 0, minHeight: 50 },
+            props.multiline && { minHeight: 66, lineHeight: 22, textAlignVertical: 'top' },
+          ]}
           onFocus={() => setFocus(true)}
           onBlur={() => setFocus(false)}
         />

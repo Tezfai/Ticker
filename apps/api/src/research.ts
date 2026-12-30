@@ -12,7 +12,7 @@ const fact = z.object({
   end: date,
   start: date.optional(),
   filed: date,
-  val: z.number().int(),
+  val: z.number(),
   accn: z.string().regex(/^\d{10}-\d{2}-\d{6}$/),
 })
 type MetricKey =
@@ -28,12 +28,16 @@ type MetricKey =
   | 'equity'
   | 'dilutedShares'
 
+/** Read only to work out a metric that the company does not report itself. */
+type HelperKey = 'cost' | 'basicShares' | 'basicEps' | 'dilutedEps'
+
 type MetricSpec = {
-  key: MetricKey
+  key: MetricKey | HelperKey
   label: string
-  unit: 'USD' | 'shares'
+  unit: 'USD' | 'shares' | 'USD/shares'
   instant: boolean
   legacy?: boolean
+  /** Best first. A company often reports its total and a part of it under different tags. */
   tags: string[]
 }
 
@@ -53,7 +57,7 @@ const metricSpecs: MetricSpec[] = [
     unit: 'USD',
     instant: false,
     legacy: true,
-    tags: ['NetIncomeLoss'],
+    tags: ['NetIncomeLoss', 'NetIncomeLossAvailableToCommonStockholdersBasic', 'ProfitLoss'],
   },
   {
     key: 'revenue',
@@ -61,7 +65,12 @@ const metricSpecs: MetricSpec[] = [
     unit: 'USD',
     instant: false,
     legacy: true,
-    tags: ['RevenueFromContractWithCustomerExcludingAssessedTax', 'Revenues', 'SalesRevenueNet'],
+    tags: [
+      'Revenues',
+      'RegulatedAndUnregulatedOperatingRevenue',
+      'RevenueFromContractWithCustomerExcludingAssessedTax',
+      'SalesRevenueNet',
+    ],
   },
   {
     key: 'operatingCashFlow',
@@ -90,7 +99,11 @@ const metricSpecs: MetricSpec[] = [
     label: 'Capital expenditures',
     unit: 'USD',
     instant: false,
-    tags: ['PaymentsToAcquirePropertyPlantAndEquipment'],
+    tags: [
+      'PaymentsToAcquirePropertyPlantAndEquipment',
+      'PaymentsToAcquireProductiveAssets',
+      'PaymentsToAcquireOtherPropertyPlantAndEquipment',
+    ],
   },
   {
     key: 'cash',
@@ -116,6 +129,34 @@ const metricSpecs: MetricSpec[] = [
     instant: false,
     tags: ['WeightedAverageNumberOfDilutedSharesOutstanding'],
   },
+  {
+    key: 'cost',
+    label: 'Cost of revenue',
+    unit: 'USD',
+    instant: false,
+    tags: ['CostOfRevenue', 'CostOfGoodsAndServicesSold'],
+  },
+  {
+    key: 'basicShares',
+    label: 'Basic shares',
+    unit: 'shares',
+    instant: false,
+    tags: ['WeightedAverageNumberOfSharesOutstandingBasic'],
+  },
+  {
+    key: 'basicEps',
+    label: 'Basic EPS',
+    unit: 'USD/shares',
+    instant: false,
+    tags: ['EarningsPerShareBasic'],
+  },
+  {
+    key: 'dilutedEps',
+    label: 'Diluted EPS',
+    unit: 'USD/shares',
+    instant: false,
+    tags: ['EarningsPerShareDiluted'],
+  },
 ]
 
 export type AnnualStatement = {
@@ -138,7 +179,7 @@ export function annualFacts(raw: unknown, cik: number) {
     .parse(raw)
   if (response.cik !== cik) throw new Error('Issuer mismatch')
   const entries = metricSpecs.flatMap((spec) =>
-    spec.tags.flatMap((name) => {
+    spec.tags.flatMap((name, rank) => {
       const units = z
         .object({ units: z.record(z.string(), z.array(z.unknown())) })
         .safeParse(response.facts['us-gaap'][name])
@@ -156,10 +197,17 @@ export function annualFacts(raw: unknown, cik: number) {
           const duration = (Date.parse(item.end) - Date.parse(item.start)) / day
           if (duration < 350 || duration > 375) return []
         }
-        return [{ key: spec.key, label: spec.label, legacy: Boolean(spec.legacy), ...item }]
+        return [{ key: spec.key, rank, legacy: Boolean(spec.legacy), ...item }]
       })
     }),
   )
+  /** The best tag with one value. A tag that contradicts itself within a filing is skipped. */
+  const pick = (list: typeof entries) => {
+    const values = (rank: number) => new Set(list.filter((e) => e.rank === rank).map((e) => e.val))
+    const ranks = [...new Set(list.map((e) => e.rank))].sort((a, b) => a - b)
+    const best = ranks.find((rank) => values(rank).size === 1)
+    return best === undefined ? undefined : [...values(best)][0]
+  }
   const legacyEntries = entries.filter((e) => e.legacy)
   const latest = legacyEntries.sort(
     (a, b) => b.end.localeCompare(a.end) || b.filed.localeCompare(a.filed),
@@ -168,11 +216,12 @@ export function annualFacts(raw: unknown, cik: number) {
   const rows = metricSpecs
     .filter((spec) => spec.legacy)
     .flatMap((spec) => {
-      const matches = legacyEntries.filter(
-        (e) => e.key === spec.key && e.end === latest.end && e.accn === latest.accn,
+      const value = pick(
+        legacyEntries.filter(
+          (e) => e.key === spec.key && e.end === latest.end && e.accn === latest.accn,
+        ),
       )
-      const values = new Set(matches.map((e) => e.val))
-      return values.size === 1 ? [{ label: spec.label, value: matches[0].val }] : []
+      return value === undefined ? [] : [{ label: spec.label, value }]
     })
   if (!rows.length) return null
 
@@ -188,15 +237,20 @@ export function annualFacts(raw: unknown, cik: number) {
       .sort((a, b) => b.filed.localeCompare(a.filed) || b.accn.localeCompare(a.accn))
     const rep = forEnd[0]
     if (!rep) return []
-    const statementMetrics: Partial<Record<MetricKey, number>> = {}
+    const found: Partial<Record<MetricKey | HelperKey, number>> = {}
     for (const spec of metricSpecs) {
       const keyEntries = forEnd.filter((e) => e.key === spec.key)
       if (!keyEntries.length) continue
       const newestAccn = keyEntries[0].accn
-      const sameAccn = keyEntries.filter((e) => e.accn === newestAccn)
-      const values = new Set(sameAccn.map((e) => e.val))
-      if (values.size === 1) statementMetrics[spec.key] = sameAccn[0].val
+      const value = pick(keyEntries.filter((e) => e.accn === newestAccn))
+      if (value !== undefined) found[spec.key] = value
     }
+    const { cost, basicShares, basicEps, dilutedEps, ...statementMetrics } = found
+    if (statementMetrics.revenue !== undefined && cost !== undefined)
+      statementMetrics.grossProfit ??= statementMetrics.revenue - cost
+    // Equal earnings per share mean that nothing dilutes, so both share counts are the same.
+    if (basicShares !== undefined && basicEps !== undefined && basicEps === dilutedEps)
+      statementMetrics.dilutedShares ??= basicShares
     return Object.keys(statementMetrics).length
       ? [
           {
@@ -368,17 +422,23 @@ export function createResearch(keys: Keys, fetcher = fetch, clock = Date.now) {
     const issuer = issuers.find((x) => x.symbol === symbol)
     if (!issuer || !keys.contact) return Promise.resolve(null)
     return read(`facts:${symbol}`, 6 * 60 * minute, async () => {
-      if (!spend('sec', 30, 1500)) throw new Error()
-      const start = Math.max(clock(), secAt)
-      secAt = start + 500
-      await wait(Math.max(0, start - clock()))
-      const cik = String(issuer.cik).padStart(10, '0')
-      return annualFacts(
-        await json(`https://data.sec.gov/api/xbrl/companyfacts/CIK${cik}.json`, {
-          'User-Agent': `Ticker development ${keys.contact}`,
-        }),
-        issuer.cik,
-      )
+      const facts = async (cik: number) => {
+        if (!spend('sec', 30, 1500)) throw new Error()
+        const start = Math.max(clock(), secAt)
+        secAt = start + 500
+        await wait(Math.max(0, start - clock()))
+        const id = String(cik).padStart(10, '0')
+        return annualFacts(
+          await json(`https://data.sec.gov/api/xbrl/companyfacts/CIK${id}.json`, {
+            'User-Agent': `Ticker development ${keys.contact}`,
+          }),
+          cik,
+        )
+      }
+      if (!issuer.before) return facts(issuer.cik)
+      // Until its first annual report, a new registration has no yearly figures or no file at all.
+      const now = await facts(issuer.cik).catch(() => null)
+      return now ?? facts(issuer.before)
     })
   }
   async function cachedAnnual(symbol: string) {

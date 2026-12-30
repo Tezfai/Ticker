@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ActivityIndicator, AppState, Pressable, Text, View } from 'react-native'
+import { lengthName } from './agents'
 import { apiOrigin } from './api'
 import { usePreview } from './crypto-ui'
 import { PairChart } from './pair-chart'
@@ -81,7 +82,7 @@ export function usePaper(attempt: number, enabled: boolean) {
 }
 export type PaperHandle = ReturnType<typeof usePaper>
 
-const lengths = [30, 60, 90].map((days) => ({ key: days, label: `${days} days` }))
+const lengths = [30, 90, 180, 365].map((days) => ({ key: days, label: lengthName(days) }))
 
 export function PaperPage({
   research,
@@ -154,7 +155,7 @@ function Setup({
   const c = useColors()
   const strategies = research?.report.strategies ?? []
   const [picked, pick] = useState<string>()
-  const [days, setDays] = useState(30)
+  const [days, setDays] = useState(90)
   const x = strategies.find((k) => k.id === (picked ?? rule)) ?? strongest(strategies)
   if (!research || !x)
     return <Notice message="Test the strategies on past prices before starting a run." />
@@ -209,7 +210,7 @@ function Setup({
           </Text>
         ) : null}
         <StyledText>
-          Expect about {expected} trades in {days} days, going by the test.
+          Expect about {expected} trades in {lengthName(days)}, going by the test.
           {expected < enough ? ` That is fewer than the ${enough} needed to judge a strategy.` : ''}
         </StyledText>
         <StyledText>
@@ -218,8 +219,9 @@ function Setup({
           from the high.
         </StyledText>
         <StyledText>
-          It only works while the Ticker API runs on your computer. After {terms.silenceHours} hours
-          without a check, new trades wait until you resume them.
+          It only works while the Ticker API runs on your computer, so keep that on for the whole
+          run. After {terms.silenceHours} hours without a check, new trades wait until you resume
+          them.
         </StyledText>
       </Card>
       {research.current ? null : (

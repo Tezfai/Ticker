@@ -115,23 +115,28 @@ export function createKraken(fetcher: typeof fetch = fetch, retryMs = 400) {
 
   return {
     /** One page of up to 2,000 completed five-minute records, with its raw text for fingerprinting. */
-    async page(symbol: string, from: number, to: number) {
+    async page(symbol: string, from: number, to: number, interval = bucket) {
       const text = await read(
-        `${charts}/${symbol}/orderbook?since=${from}&to=${to}&interval=${bucket}`,
+        `${charts}/${symbol}/orderbook?since=${from}&to=${to}&interval=${interval}`,
       )
       return { text, ...parsePage(parse(text), from, to) }
     },
     /** Completed five-minute quotes for a short recent range. */
-    async quotes(symbol: string, from: number, to: number) {
+    async quotes(symbol: string, from: number, to: number, interval = bucket) {
       const all: Quote[] = []
       let tail = ''
-      for (let at = from; at < to; at += pageRows * bucket) {
-        const page = await this.page(symbol, at, Math.min(to, at + pageRows * bucket) - 1)
+      for (let at = from; at < to; at += pageRows * interval) {
+        const end = Math.min(to, at + pageRows * interval) - 1
+        const page = await this.page(symbol, at, end, interval)
         if (page.quotes[0] && page.head === tail) page.quotes[0].fresh = false
         tail = page.tail
         all.push(...page.quotes)
       }
       return all
+    },
+    /** The last quote of every completed hour, which reaches much further back in one request. */
+    hourly(symbol: string, from: number, to: number) {
+      return this.quotes(symbol, from, to, hour)
     },
     /** Every published hourly rate Kraken still serves, about one year. */
     async rates(symbol: string): Promise<Rate[]> {

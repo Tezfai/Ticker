@@ -35,7 +35,7 @@ const entrySeconds = 1800
 const silence = limits.silenceHours * hour + 300
 const lookback = 8 * 86400
 
-export const runDays = [30, 60, 90] as const
+export const runDays = [30, 90, 180, 365] as const
 export type Start = {
   type: 'start'
   at: number

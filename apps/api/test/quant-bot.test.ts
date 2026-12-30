@@ -189,7 +189,11 @@ const calm = (days = 40) => {
     }
   return all
 }
-const start = (rule: RuleId, days: 30 | 60 | 90 = 30): Command => ({ action: 'start', rule, days })
+const start = (rule: RuleId, days: 30 | 90 | 180 | 365 = 30): Command => ({
+  action: 'start',
+  rule,
+  days,
+})
 
 for (const id of ['rebound', 'breakout', 'shorts'] as const)
   test(`the live bot makes exactly the trades the backtest makes: ${id}`, async () => {
@@ -230,12 +234,12 @@ test('a run needs a tested, unchanged strategy and only one can be active', asyn
   const d = desk({ all: calm() })
   assert.deepEqual(await d.bot.view(), { status: 'idle' })
   await assert.rejects(d.send({ action: 'stop' }), /No paper run is active/)
-  await d.send(start('rebound', 60))
+  await d.send(start('rebound', 90))
   await assert.rejects(d.send(start('breakout')), /already active/)
   const [first] = d.log()
   assert.equal(first.type, 'start')
   assert.equal(first.evidence.verdict, 'rejected')
-  assert.equal(first.expires - first.at, 60 * 86400)
+  assert.equal(first.expires - first.at, 90 * 86400)
   assert.equal(first.limits.lossPct, 0.5)
   assert.equal(first.coins.length, universe.length)
 })

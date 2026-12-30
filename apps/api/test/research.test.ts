@@ -106,6 +106,88 @@ test('annualFacts extracts up to five chronological fiscal years with extended m
   assert.equal(latest.metrics.dilutedShares, 10)
 })
 
+test('annualFacts ranks tags, fills only what follows from reported figures and leaves the rest out', () => {
+  const year = { form: '10-K', start: '2025-01-01', end: '2025-12-31', filed: '2026-02-01' }
+  const flow = (...values: number[]) =>
+    values.map((val) => ({ ...year, val, accn: '0000000001-26-000001' }))
+  const read = (facts: Record<string, [unit: string, ...values: number[]]>) =>
+    annualFacts(
+      {
+        cik: 1,
+        facts: {
+          'us-gaap': Object.fromEntries(
+            Object.entries({ NetIncomeLoss: ['USD', 5], ...facts }).map(([tag, [unit, ...v]]) => [
+              tag,
+              { units: { [unit]: flow(...(v as number[])) } },
+            ]),
+          ),
+        },
+      },
+      1,
+    )?.history[0].metrics
+
+  // Total revenue and its contract part differ, and the total wins.
+  const store = read({
+    Revenues: ['USD', 103],
+    RevenueFromContractWithCustomerExcludingAssessedTax: ['USD', 100],
+    CostOfRevenue: ['USD', 63],
+    PaymentsToAcquireProductiveAssets: ['USD', 7],
+  })
+  assert.equal(store?.revenue, 103)
+  assert.equal(store?.grossProfit, 40)
+  assert.equal(store?.capex, 7)
+  // A tag that contradicts itself gives way to the next one.
+  const two = read({
+    Revenues: ['USD', 90, 91],
+    RevenueFromContractWithCustomerExcludingAssessedTax: ['USD', 100],
+  })
+  assert.equal(two?.revenue, 100)
+  // Reported gross profit is never replaced.
+  assert.equal(
+    read({ Revenues: ['USD', 100], CostOfRevenue: ['USD', 60], GrossProfit: ['USD', 38] })
+      ?.grossProfit,
+    38,
+  )
+  // Equal earnings per share mean equal share counts. Otherwise the count stays unknown.
+  const shares = (diluted: number) =>
+    read({
+      WeightedAverageNumberOfSharesOutstandingBasic: ['shares', 10],
+      EarningsPerShareBasic: ['USD/shares', 0.51],
+      EarningsPerShareDiluted: ['USD/shares', diluted],
+    })
+  assert.equal(shares(0.51)?.dilutedShares, 10)
+  assert.equal(shares(0.5)?.dilutedShares, undefined)
+  assert.ok(!('cost' in (store ?? {})) && !('basicShares' in (shares(0.51) ?? {})))
+})
+
+test('a company that moved registration keeps the yearly figures of its old one', async () => {
+  const asked: string[] = []
+  const flow = {
+    form: '10-K',
+    start: '2025-01-01',
+    end: '2025-12-31',
+    filed: '2026-02-01',
+    val: 100,
+    accn: '0000000001-26-000001',
+  }
+  const read = (moved: boolean) =>
+    createResearch({ contact: 'fixture@example.com' }, async (url) => {
+      const cik = Number(String(url).match(/CIK(\d{10})/)?.[1])
+      asked.push(String(cik))
+      if (cik === 2115436 && !moved) return new Response('', { status: 404 })
+      const val = cik === 2115436 ? 200 : 100
+      return Response.json({
+        cik,
+        facts: { 'us-gaap': { Revenues: { units: { USD: [{ ...flow, val }] } } } },
+      })
+    }).annual('XOM')
+  assert.equal((await read(false))?.history[0].metrics.revenue, 100)
+  assert.deepEqual(asked, ['2115436', '34088'])
+  // Its first annual report under the new registration takes over.
+  assert.equal((await read(true))?.history[0].metrics.revenue, 200)
+  assert.equal(asked.length, 3)
+})
+
 test('daily bars reject impossible candles and symbol swaps', () => {
   assert.deepEqual(dailyBars(daily, 'AAPL'), [
     { date: '2026-11-27', open: 102, high: 111, low: 99, close: 103 },
