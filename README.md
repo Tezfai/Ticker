@@ -39,6 +39,7 @@ Sign in to Expo Go and use the same account for the CLI. From `apps/mobile`, run
 - **Portfolio** values the coins, US stocks and Canadian stocks you enter by hand, in US or Canadian dollars at the Bank of Canada rate. It shows each holding’s share and its latest daily move. If any price is stale or missing, the total and allocation stay hidden. The eye button hides amounts and quantities on the summary. Names and percentages remain visible, and editing shows the quantity. Holdings, these preferences and saved reading stay in account-specific Expo SecureStore on this device. The app only ever asks the server for whole price lists, never for what you hold.
 - **Risk check** opens from Portfolio. It shows how much rests on your largest holdings, splits the total by type, business and currency, and works out what a fall you choose would do. It also adds up the yearly profit and free cash flow behind your US stocks, and lists their latest filings. It is arithmetic on your own numbers, not a forecast or advice.
 - **Compare stocks** from any stock page. See both price lines from the same day, their figures side by side, yearly sales, profit and free cash flow, a value range, and where they stand among similar companies. Canadian stocks compare on price only, because the yearly figures come from SEC filings.
+- **Calendar** opens from **Coming up** on Home and Portfolio. It lists when each company is expected to publish results, with US and Canadian interest rate decisions and US jobs, inflation and growth reports. Results dates are estimates from two sources, and a range means that they disagree. Each stock page shows its own next date.
 - **Community (F-06)** supports member discussions across coins, news stories, stocks/FX, and market events with 1-level threaded replies, optional structured position disclosures (`Long`, `Short`, `No position`), reactions, reporting, and member blocking (manageable in Profile).
 - **Structured theses & accountability (F-08)** let you record timestamped forecasts (`Bullish`, `Bearish`, `Neutral`) anchored to a fresh observed price with horizon (`7d`, `30d`, `90d`, `1y`), optional target price, catalysts, mandatory invalidation criteria, and position disclosure. Revisions are append-only (`v1`, `v2`, …), resolution is deterministic, and hidden theses remain counted in Profile calibration totals.
 - **Financials & Valuation Lab (F-16)** extracts up to five audited SEC EDGAR 10-K fiscal years per US stock (revenue, gross profit, operating income, net income, operating cash flow, CapEx, free cash flow, cash, assets, liabilities, equity, and diluted shares) into an interactive multi-year bar chart, trailing valuation/profitability ratios (`Market cap`, `P/E`, `P/S`, `P/FCF`, `FCF yield`, margins, and revenue CAGR), and an illustrative 5-year Bear/Base/Bull DCF scenario calculator with adjustable growth, discount rate, and terminal multiple steppers. When a filing's SEC data lacks a figure, the page says which one.
@@ -59,8 +60,8 @@ Keep provider credentials only in the ignored `apps/api/.env` and restart the AP
 | Server variable | Use |
 | --- | --- |
 | `CG_API_KEY` | [CoinGecko Demo](https://docs.coingecko.com/demo/reference/authentication) USD prices, 24-hour changes and 7-day samples in one batch per five minutes |
-| `FINHUB_API_KEY` | [Finnhub](https://finnhub.io/docs/api) US quotes shared between lists and details for five minutes, plus optional crypto headlines |
-| `ALPHA_API_KEY` | [Alpha Vantage](https://www.alphavantage.co/documentation/) US and Canadian daily OHLC candles (up to 100 bars per call, capped at 25 history calls/day per API process, with downloaded days saved in the ignored `private-data/markets`) |
+| `FINHUB_API_KEY` | [Finnhub](https://finnhub.io/docs/api) US quotes shared between lists and details for five minutes, results dates once a day, plus optional crypto headlines |
+| `ALPHA_API_KEY` | [Alpha Vantage](https://www.alphavantage.co/documentation/) US and Canadian daily OHLC candles (up to 100 bars per call, capped at 25 history calls/day per API process, with downloaded days saved in the ignored `private-data/markets`). One call a day covers results dates |
 | `TWEL_API_KEY` | [Twelve Data](https://twelvedata.com/pricing) non-display internal consistency checks for US equities and FX |
 | `TIINGO_API_KEY` and `TIINGO_DEVICE_IP` | Optional [Tiingo](https://www.tiingo.com/tos/) aggregate SPY proxy and breadth counts restricted to one trusted LAN IPv4 address (disabled by default) |
 | `SEC_CONTACT_EMAIL` | Contact email sent in the SEC EDGAR `User-Agent` header for submissions and company facts |
@@ -152,7 +153,7 @@ npm run metrics
 | Hallucinated Citation / Uncited Fact Rejection | **`100%`** | `validateGroundedClaims` + client parser defense-in-depth |
 | Hallucinated Community Handle & Screener Ticker Blocking | **`100%`** | Strict allowlist against retrieved participants & candidates |
 | Unsafe Citation URL Scheme Stripping (`javascript:`, `http:`) | **`100%`** | Strict `https://` allowlist on server and mobile parsers |
-| Automated Test Suite & PostgreSQL Policy Coverage | **`282 / 282` tests · `5 / 5` SQL suites** | `npm test` + isolated PGlite RLS & immutability triggers |
+| Automated Test Suite & PostgreSQL Policy Coverage | **`295 / 295` tests · `5 / 5` SQL suites** | `npm test` + isolated PGlite RLS & immutability triggers |
 | Mobile Production Bundle Footprint (Hermes `.hbc`) | **`4.1 MB` Android · `4.1 MB` iOS** | Verified via `npm run build` |
 
 ### 4. Product Usefulness & Coverage Snapshot

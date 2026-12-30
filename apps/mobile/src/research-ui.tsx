@@ -9,6 +9,7 @@ import { ActivityIndicator, Pressable, Text, View } from 'react-native'
 import { AlertSection, type AlertsHandle } from './alerts-ui'
 import { AnalystPanel } from './analyst-ui'
 import { apiOrigin } from './api'
+import { NextResults } from './calendar-ui'
 import { axisDates, formatChartValue, formatShortDate } from './chart'
 import { changeColor } from './colors'
 import { stockTopic } from './community'
@@ -464,6 +465,7 @@ export function Instrument({
           )}
         </View>
       ) : null}
+      {section === 'FX' ? null : <NextResults symbol={symbol} attempt={attempt} now={now} />}
       {section === 'USD' ? (
         <View style={{ gap: 12 }}>
           <View style={[s.row, { justifyContent: 'space-between' }]}>

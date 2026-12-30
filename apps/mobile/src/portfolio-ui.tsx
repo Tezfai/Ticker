@@ -6,7 +6,7 @@ import EyeOff from 'lucide-react-native/icons/eye-off'
 import Pencil from 'lucide-react-native/icons/pencil'
 import Plus from 'lucide-react-native/icons/plus'
 import Wallet from 'lucide-react-native/icons/wallet'
-import { useEffect, useMemo, useState } from 'react'
+import { type ReactNode, useEffect, useMemo, useState } from 'react'
 import { ActivityIndicator, Alert, Pressable, Text, View } from 'react-native'
 import Svg, { Circle } from 'react-native-svg'
 import { formatShortDate } from './chart'
@@ -46,12 +46,14 @@ export function usePortfolio(
   now: number,
   attempt: number,
   shown: boolean,
+  /** Read the holdings without asking for prices, for screens that only need to know what is held. */
+  peek = false,
 ) {
   const key = `ticker.holdings.${userId}`
   const [saved, set] = useState<{ holdings: Holdings; masked: boolean; show: Money }>()
   const [busy, setBusy] = useState(false)
   const [error, warn] = useState('')
-  const waiting = shown && !saved
+  const waiting = (shown || peek) && !saved
   useEffect(() => {
     if (!waiting) return
     let active = true
@@ -166,12 +168,15 @@ export function Portfolio({
   pins,
   open,
   openRisk,
+  comingUp,
 }: {
   book: PortfolioHandle
   /** Pinned coins and stocks, offered as a quick start. */
   pins: string[]
   open: (id: string) => void
   openRisk: () => void
+  /** The next dates of held stocks. */
+  comingUp: ReactNode
 }) {
   const c = useColors()
   const [editing, edit] = useState<string | 'add'>()
@@ -418,6 +423,7 @@ export function Portfolio({
           </View>
         </Card>
       ) : null}
+      {held.some((id) => kindOf(id) !== 'coin') ? comingUp : null}
       <View style={{ gap: 2 }}>
         <View style={[s.row, { justifyContent: 'space-between', flexWrap: 'wrap' }]}>
           <Text

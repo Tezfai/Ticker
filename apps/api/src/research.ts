@@ -2,7 +2,7 @@ import { setTimeout as wait } from 'node:timers/promises'
 import markets from '@ticker/catalog/markets.json' with { type: 'json' }
 import { z } from 'zod'
 import { issuers } from './filings.js'
-import type { Shelf } from './shelf.js'
+import type { DailyShelf } from './shelf.js'
 
 const minute = 60000
 const day = 1440 * minute
@@ -351,7 +351,7 @@ function sampleQuote(previous: Samples | undefined, quote: z.infer<typeof usQuot
   return { session, last: quote.t, prices: prices.slice(-30) }
 }
 
-export function createResearch(keys: Keys, fetcher = fetch, clock = Date.now, shelf?: Shelf) {
+export function createResearch(keys: Keys, fetcher = fetch, clock = Date.now, shelf?: DailyShelf) {
   const samples = new Map<string, Samples>()
   const cache = new Map<string, { next: number; promise: Promise<unknown> }>()
   const calls = new Map<string, number[]>()
@@ -391,7 +391,7 @@ export function createResearch(keys: Keys, fetcher = fetch, clock = Date.now, sh
     cache.set(id, state)
     return state.promise
   }
-  async function json(url: string, headers: Record<string, string> = {}) {
+  async function load(url: string, headers: Record<string, string> = {}) {
     const r = await fetcher(url, {
       headers,
       signal: AbortSignal.timeout(10000),
@@ -403,7 +403,19 @@ export function createResearch(keys: Keys, fetcher = fetch, clock = Date.now, sh
       finnResume = clock() + (Number.isSafeInteger(delay) && delay > 60 ? delay * 1000 : minute)
     }
     if (!r.ok) throw new Error()
-    return r.json()
+    return r
+  }
+  const json = async (url: string, headers?: Record<string, string>) =>
+    (await load(url, headers)).json()
+  /** Waits for a turn with Alpha Vantage, or throws once the allowance is used up. */
+  async function alpha(query: string) {
+    if (!keys.alpha || !spend('alpha', 6, 25)) throw new Error()
+    const start = Math.max(clock(), alphaAt)
+    alphaAt = start + 1250
+    await wait(Math.max(0, start - clock()))
+    return load(
+      `https://www.alphavantage.co/query?${query}&apikey=${encodeURIComponent(keys.alpha)}`,
+    )
   }
   // Share quote reads with the detail screen. A list request never fetches US candles or filings.
   function usPrice(symbol: string) {
@@ -477,16 +489,8 @@ export function createResearch(keys: Keys, fetcher = fetch, clock = Date.now, sh
           return kept.bars
         }
         try {
-          if (!keys.alpha || !spend('alpha', 6, 25)) throw new Error()
-          const start = Math.max(clock(), alphaAt)
-          alphaAt = start + 1250
-          await wait(Math.max(0, start - clock()))
-          const bars = dailyBars(
-            await json(
-              `https://www.alphavantage.co/query?function=TIME_SERIES_DAILY&symbol=${symbol}&apikey=${encodeURIComponent(keys.alpha)}`,
-            ),
-            symbol,
-          )
+          const answer = await alpha(`function=TIME_SERIES_DAILY&symbol=${symbol}`)
+          const bars = dailyBars(await answer.json(), symbol)
           if (bars.length) shelf?.set(symbol, { at: clock(), bars })
           return bars
         } catch (error) {
@@ -567,6 +571,23 @@ export function createResearch(keys: Keys, fetcher = fetch, clock = Date.now, sh
     const resolved = (await saved.promise) as Point[] | null
     return Array.isArray(resolved) ? resolved : null
   }
-  return Object.assign(detail, { list, cachedHistory, annual: secAnnual, cachedAnnual })
+  /** One company's report dates. Its own budget, so that quotes keep theirs. */
+  async function reportDates(ticker: string, from: string, to: string): Promise<unknown> {
+    if (!keys.finn || clock() < finnResume || !spend('finn-dates', 20, 200)) throw new Error()
+    return json(
+      `https://finnhub.io/api/v1/calendar/earnings?symbol=${ticker}&from=${from}&to=${to}`,
+      { 'X-Finnhub-Token': keys.finn },
+    )
+  }
+  /** Every company's next report date as CSV, for one of the 25 daily calls. */
+  const reportList = async () => (await alpha('function=EARNINGS_CALENDAR&horizon=3month')).text()
+  return Object.assign(detail, {
+    list,
+    cachedHistory,
+    annual: secAnnual,
+    cachedAnnual,
+    reportDates,
+    reportList,
+  })
 }
 export type ResearchSource = ReturnType<typeof createResearch>

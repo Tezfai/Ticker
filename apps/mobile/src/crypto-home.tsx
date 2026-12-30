@@ -14,6 +14,7 @@ import { AlertBellButton, AlertCenter, AlertSection, useAlerts } from './alerts-
 import { AnalystHub, AnalystPanel } from './analyst-ui'
 import { type Channel, type Entry, isStory, mentions, needsFilings } from './briefing'
 import { Briefing, StoryDetail, useReadingList } from './briefing-ui'
+import { CalendarPage, ComingUp, useCalendar } from './calendar-ui'
 import { Compare } from './compare-ui'
 import {
   type Asset,
@@ -73,6 +74,7 @@ type Page =
   | { kind: 'alerts' }
   | { kind: 'analyst' }
   | { kind: 'risk' }
+  | { kind: 'calendar' }
   | LabPage
 
 function Navigation({ current, go }: { current: Tab; go: (tab: Tab) => void }) {
@@ -210,6 +212,24 @@ export function Home({ userId, username, pins, followed, onProfile, manage, onPi
     now,
     attempt,
     page ? page.kind === 'risk' : tab === 'Portfolio',
+    page ? page.kind === 'calendar' : tab === 'Home',
+  )
+  const calendar = useCalendar(
+    attempt,
+    page ? page.kind === 'calendar' : tab === 'Home' || tab === 'Portfolio',
+  )
+  const heldStocks = useMemo(
+    () => portfolio.held.filter((id) => ['USD', 'CAD'].includes(kindOf(id) ?? '')),
+    [portfolio.held],
+  )
+  const myStocks = useMemo(
+    () => [
+      ...new Set([
+        ...heldStocks,
+        ...followed.filter((id) => ['USD', 'CAD'].includes(kindOf(id) ?? '')),
+      ]),
+    ],
+    [heldStocks, followed],
   )
   const lab = useLab(userId, attempt, labShown, labPage)
   function push(next: Page) {
@@ -252,6 +272,17 @@ export function Home({ userId, username, pins, followed, onProfile, manage, onPi
         back={back}
         refresh={refresh}
         openEvent={(eventId) => push({ kind: 'event', eventId })}
+      />
+    )
+  if (page?.kind === 'calendar')
+    return (
+      <CalendarPage
+        calendar={calendar}
+        mine={myStocks}
+        now={now}
+        back={back}
+        refresh={refresh}
+        openStock={(symbol) => openMarket(symbol.endsWith('.TRT') ? 'CAD' : 'USD', symbol)}
       />
     )
   if (page?.kind === 'analyst') return <AnalystHub pins={pinned} followed={followed} back={back} />
@@ -489,6 +520,16 @@ export function Home({ userId, username, pins, followed, onProfile, manage, onPi
           else if (kind) openMarket(kind, id)
         }}
         openRisk={() => push({ kind: 'risk' })}
+        comingUp={
+          <ComingUp
+            calendar={calendar}
+            mine={heldStocks}
+            now={now}
+            count={3}
+            onlyMine
+            open={() => push({ kind: 'calendar' })}
+          />
+        }
       />,
       crypto.loading || portfolio.loading,
     )
@@ -538,6 +579,13 @@ export function Home({ userId, username, pins, followed, onProfile, manage, onPi
             setFinder('search')
             switchTab('Search')
           }}
+        />
+        <ComingUp
+          calendar={calendar}
+          mine={myStocks}
+          now={now}
+          count={2}
+          open={() => push({ kind: 'calendar' })}
         />
         <Briefing
           channel={channel}

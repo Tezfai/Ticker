@@ -1,6 +1,7 @@
 import Fastify, { type FastifyReply } from 'fastify'
 import { z } from 'zod'
 import type { AnalystService } from './analyst.js'
+import type { CalendarService } from './calendar.js'
 import { CryptoPaused, type CryptoSource } from './crypto.js'
 import { eventReaction, type FeedSource, issuers } from './filings.js'
 import { MarketCooldown, type PrivateMarket } from './market.js'
@@ -148,6 +149,7 @@ export function createApi(
   screener?: ScreenerService,
   metrics: MetricsService = createMetrics(),
   quant?: QuantService,
+  calendar?: CalendarService,
 ) {
   const api = Fastify()
   const requestStarts = new WeakMap<object, number>()
@@ -412,6 +414,12 @@ export function createApi(
   change('/v1/quant/coach', coachCommand, async (q, x) => {
     await q.coach.review(x.id)
     return followed(q)
+  })
+  // Always the whole calendar, so that no request says which stocks a reader follows.
+  api.get('/v1/calendar', async (_request, reply) => {
+    reply.header('Cache-Control', 'private, no-store')
+    if (!calendar) return reply.code(404).send({ error: 'calendar_disabled' })
+    return calendar()
   })
   api.get('/v1/screener', async (_request, reply) => {
     reply.header('Cache-Control', 'private, no-store')

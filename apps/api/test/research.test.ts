@@ -6,7 +6,7 @@ import { test } from 'node:test'
 import { createApi } from '../src/app.js'
 import { parseFinnhub } from '../src/news.js'
 import { annualFacts, createResearch, dailyBars, instruments } from '../src/research.js'
-import { createShelf } from '../src/shelf.js'
+import { createShelf, dailyEntry } from '../src/shelf.js'
 
 const daily = {
   'Meta Data': { '2. Symbol': 'AAPL' },
@@ -248,7 +248,7 @@ test('daily prices survive a restart, spare the daily allowance and stand in whi
         return Response.json(works ? daily : { Information: 'limit reached' })
       },
       () => now,
-      createShelf(file),
+      createShelf(file, dailyEntry),
     )
   const bars = (await start()('AAPL')).history
   assert.equal(bars.length, 1)

@@ -1,5 +1,6 @@
 import { createAnalyst } from './analyst.js'
 import { createApi } from './app.js'
+import { createCalendar, datesEntry } from './calendar.js'
 import { config } from './config.js'
 import { createCrypto } from './crypto.js'
 import { createFeed } from './filings.js'
@@ -9,7 +10,7 @@ import { createNews } from './news.js'
 import { createQuant } from './quant/index.js'
 import { createResearch } from './research.js'
 import { createScreener } from './screener.js'
-import { createShelf, dailyFile } from './shelf.js'
+import { createShelf, dailyEntry, dailyFile, datesFile } from './shelf.js'
 
 const {
   HOST,
@@ -51,7 +52,7 @@ const research = preview
       },
       fetch,
       Date.now,
-      createShelf(dailyFile),
+      createShelf(dailyFile, dailyEntry),
     )
   : undefined
 const metrics = createMetrics()
@@ -67,10 +68,24 @@ const analyst = preview
     })
   : undefined
 const screener = research ? createScreener({ research, feed }) : undefined
+const calendar = research
+  ? createCalendar({ research, shelf: createShelf(datesFile, datesEntry) })
+  : undefined
 const quant = preview
   ? createQuant({ say: console.log, ai, dailyCalls: QUANT_AI_DAILY_CALLS })
   : undefined
-const api = createApi(feed, market, crypto, news, research, analyst, screener, metrics, quant)
+const api = createApi(
+  feed,
+  market,
+  crypto,
+  news,
+  research,
+  analyst,
+  screener,
+  metrics,
+  quant,
+  calendar,
+)
 await api.listen({ host: HOST, port: PORT })
 // Only the server that owns the port may continue a paper run.
 quant?.bot.begin()
