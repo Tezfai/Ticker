@@ -57,6 +57,7 @@ import {
   type Tested,
   templates,
 } from './flex'
+import { ComparePage } from './flex-compare-ui'
 import { FirstSteps, GuidePage } from './guide-ui'
 import { PairChart } from './pair-chart'
 import { capital, count, exact, holdTime, monthYear, pairOf, pct, usd, utcDay } from './quant'
@@ -86,6 +87,7 @@ export type FlexPage =
   | { kind: 'flex-agents' }
   | { kind: 'flex-idea'; trial: string }
   | { kind: 'flex-follow'; id: string }
+  | { kind: 'flex-compare'; first?: string }
 
 const store = sessionStore(SecureStore)
 
@@ -250,6 +252,8 @@ export function FlexScreen({
     return <IdeaPage agents={flex.agents} trial={page.trial} back={back} test={testNow} />
   if (page.kind === 'flex-follow')
     return <FollowPage follow={flex.follow} id={page.id} back={back} test={testNow} />
+  if (page.kind === 'flex-compare')
+    return <ComparePage flex={flex} first={page.first} back={back} />
   if (page.kind === 'flex-rule')
     return <RulePage flex={flex} part={page.part} index={page.index} back={back} />
   return <HomePage flex={flex} back={back} open={open} refresh={refresh} />
@@ -354,6 +358,13 @@ function HomePage({ flex, back, open, refresh }: { flex: FlexHandle; refresh: ()
           </Pressable>
         ))}
       </View>
+      {saved.tests.length > 1 ? (
+        <Button
+          secondary
+          label="Compare two tests"
+          onPress={() => open({ kind: 'flex-compare' })}
+        />
+      ) : null}
     </Section>
   ) : null
   return (
@@ -926,6 +937,12 @@ function ResultPage({ flex, from, back, open }: { flex: FlexHandle; from: 'list'
           open={open}
         />
       ) : null}
+      {result && (flex.saved?.tests.length ?? 0) > 1 ? (
+        <Link
+          label="Compare with another test"
+          onPress={() => open({ kind: 'flex-compare', first: keyOf(draft.idea) })}
+        />
+      ) : null}
       {result ? (
         <Link
           label="Remove from your tests"
@@ -1039,6 +1056,7 @@ function Result({ r, x, last }: { r: Appraisal; x: Idea; last?: Tested }) {
             <Checks items={r.checks} />
           </Section>
           {luck ? <Luck luck={luck} /> : null}
+          {r.order ? <Order order={r.order} own={result.worstFallPct} /> : null}
           <Trades r={r} x={x} />
         </>
       ) : null}
@@ -1256,6 +1274,34 @@ function Luck({ luck }: { luck: NonNullable<Appraisal['luck']> }) {
         <StyledText>
           Each version holds the same coins, in the same amounts, for just as long. If random dates
           do as well, the timing added nothing.
+        </StyledText>
+      </Card>
+    </Section>
+  )
+}
+
+/** The end result is the same in any order. How far it fell on the way is partly luck. */
+function Order({ order, own }: { order: NonNullable<Appraisal['order']>; own: number }) {
+  const { versions, worse, typicalPct, roughPct } = order
+  return (
+    <Section title="How rough could it get?">
+      <Card>
+        <StyledText as="body">
+          The weeks of your test were put in {count(versions)} random orders. {count(worse)} of them
+          fell further than yours.
+        </StyledText>
+        <Table
+          head={['', 'Worst fall']}
+          width={82}
+          rows={[
+            { label: 'Your test', cells: [{ text: pct(-own) }] },
+            { label: 'A typical order', cells: [{ text: pct(-typicalPct) }] },
+            { label: '1 in 20 fell more than', cells: [{ text: pct(-roughPct) }] },
+          ]}
+        />
+        <StyledText>
+          The end result is the same in any order. Only the worst fall changes. Bad weeks can also
+          cluster, so a real fall can be deeper than all of these.
         </StyledText>
       </Card>
     </Section>

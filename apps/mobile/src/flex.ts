@@ -381,18 +381,20 @@ export const coinText = (coins: string[]) =>
 /** "A 6%" but "an 8%". */
 const a = (n: number) => `${/^(8|1[18]$)/.test(String(n)) ? 'an' : 'a'} ${percent(n)}`
 
+const waysOut = (x: Idea) => [
+  ...x.sell.map((c) => `when ${say(c)}`),
+  ...(x.targetPct ? [`at ${a(x.targetPct)} profit`] : []),
+  ...(x.stopPct ? [`at ${a(x.stopPct)} loss`] : []),
+  ...(x.trailPct ? [`${x.trailPct}% below its high`] : []),
+  ...(x.maxHours ? [`after ${holdTime(x.maxHours)}`] : []),
+]
+
 /** The whole strategy in one or two sentences. */
 export function describe(x: Idea) {
   const buy = x.buy.length
     ? `Buys ${coinText(x.coins) || 'nothing yet'} when ${join(x.buy.map(say), x.buyAll ? 'and' : 'or')}.`
     : ''
-  const ways = [
-    ...x.sell.map((c) => `when ${say(c)}`),
-    ...(x.targetPct ? [`at ${a(x.targetPct)} profit`] : []),
-    ...(x.stopPct ? [`at ${a(x.stopPct)} loss`] : []),
-    ...(x.trailPct ? [`${x.trailPct}% below its high`] : []),
-    ...(x.maxHours ? [`after ${holdTime(x.maxHours)}`] : []),
-  ]
+  const ways = waysOut(x)
   return [buy, ways.length ? `Sells ${join(ways, 'or')}.` : ''].filter(Boolean).join(' ')
 }
 
@@ -669,6 +671,8 @@ const appraisal = shape({
       counts: list(num),
     }),
   ),
+  /** The same weeks in random orders, which only changes the worst fall. */
+  order: maybe(shape({ versions: num, worse: num, typicalPct: num, roughPct: num })),
   truth: shape({ buy: list(maybe(num)), sell: list(maybe(num)), all: maybe(num) }),
   skipped: shape({ money: num, small: num, price: num }),
   trades: list(
@@ -746,6 +750,52 @@ export function outcome(r: Appraisal, x: Idea): { title: string; text: string } 
     title,
     text: doubt ?? 'It passed every check. That is rare, and it still only describes the past.',
   }
+}
+
+const failedIn = (r: Appraisal) => r.checks.filter((c) => !c.passed).length
+export const samePeriod = (a: Appraisal, b: Appraisal) => a.from === b.from && a.to === b.to
+
+/** Two tests side by side. The one with fewer failed checks holds up better, not the richer one. */
+export function versus(a: Appraisal, b: Appraisal): { title: string; text: string } {
+  if (never(a) && never(b))
+    return { title: 'Neither one bought anything.', text: 'Make a buying rule easier to meet.' }
+  if (never(a) || never(b))
+    return {
+      title: `Only number ${never(a) ? 2 : 1} bought anything.`,
+      text: 'There is nothing to compare until both have trades.',
+    }
+  const [first, second] = [failedIn(a), failedIn(b)]
+  const passed = (r: Appraisal) => `${r.checks.length - failedIn(r)} of ${r.checks.length}`
+  const text = [`Number 1 passed ${passed(a)} checks and number 2 passed ${passed(b)}.`]
+  if (!samePeriod(a, b))
+    text.push('They cover different periods, so compare each with holding, not with each other.')
+  const richer = a.result.netPct > b.result.netPct ? 1 : 2
+  const better = first < second ? 1 : 2
+  if (first !== second && richer !== better && samePeriod(a, b))
+    text.push(`Number ${richer} ended with more, but it has more reasons for doubt.`)
+  if (Math.min(first, second)) text.push('Neither one passed everything, so neither is proven.')
+  return {
+    title: first === second ? 'Neither holds up better.' : `Number ${better} holds up better.`,
+    text: text.join(' '),
+  }
+}
+
+/** The settings in which two strategies differ, in words. */
+export function differences(a: Idea, b: Idea) {
+  const parts: [string, (x: Idea) => string][] = [
+    ['Coins', (x) => join(x.coins, 'and')],
+    ['Buys when', (x) => join(x.buy.map(say), x.buyAll ? 'and' : 'or')],
+    ['Sells', (x) => join(waysOut(x), 'or')],
+    ['Each trade', (x) => `${x.sizePct}% of the account`],
+    [
+      'Checks its rules',
+      (x) => ({ 1: 'every hour', 4: 'every 4 hours', 24: 'once a day' })[x.every],
+    ],
+    ['Past prices', (x) => (x.year ? String(x.year) : 'all')],
+  ]
+  return parts.flatMap(([label, show]) =>
+    show(a) === show(b) ? [] : [{ label, first: show(a), second: show(b) }],
+  )
 }
 
 /** What to do after reading a result, so nobody is left with only a number. */

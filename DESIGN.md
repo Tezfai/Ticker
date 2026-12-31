@@ -44,6 +44,8 @@ In the flex bot, a strategy reads as sentences, such as "The price fell at least
 
 A flex bot result follows the same order as the lab: the verdict in words, the strongest doubt, the chart against just holding, then the checks. Fold the longer evidence. A profit that failed a check is never celebrated. On the price chart, purchases point up and sales point down, so shape carries the meaning before color. Show the random versions as a neutral histogram and say in words where the strategy landed.
 
+When two tests are compared, the one that fails fewer checks holds up better, even if the other made more. Number them 1 and 2 everywhere, because two tests can share a name. If they cover different periods, leave out the shared chart and say so.
+
 Typing an idea always leads to the editor, never straight to a test, and what was filled in or left out is named at the top. Label everything an AI wrote as AI, and keep it apart from what code measured. In the research agents, lead with how many ideas passed, then the closest one and why it failed. The skeptic's doubts come before the researcher's reasons. A strategy is followed on live prices only from its finished test, below the evidence, and a failed check is repeated beside the button.
 
 The first steps card names one next action at a time, ticks itself off and shrinks to a link once all three are done. A result always ends its verdict with what to do next. Show how much evidence a live run has beside its result, in neutral ink, because more evidence is not a better result. Suggest a length from how often the strategy trades and say when no length will be enough.

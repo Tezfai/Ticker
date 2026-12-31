@@ -125,7 +125,7 @@ const steps = [
   },
   {
     title: 'Change one thing at a time',
-    text: 'Then you know what made the difference. Trying many versions until one looks good is how luck fools people, so the bar rises with every new idea.',
+    text: 'Then you know what made the difference. Trying many versions until one looks good is how luck fools people, so the bar rises with every new idea. “Compare two tests” shows two versions side by side.',
   },
   {
     title: 'Follow it on live prices',

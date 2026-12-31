@@ -174,6 +174,46 @@ export async function timing(
   }
 }
 
+/**
+ * The same weeks in random orders. The end result stays the same, because gains multiply in any
+ * order, but the worst fall on the way does not. Whole weeks move together, so days that belong to
+ * one trade mostly stay side by side. Bad spells longer than a week are broken up, which is why the
+ * app calls this a guide and not a limit.
+ */
+export function reorder(daily: readonly number[], versions = 1000) {
+  const weeks: number[][] = []
+  for (let i = 1; i < daily.length; i++) {
+    if ((i - 1) % 7 === 0) weeks.push([])
+    weeks[weeks.length - 1].push(daily[i] / daily[i - 1])
+  }
+  // With only a few weeks of trading, every order looks much the same.
+  if (weeks.filter((w) => w.some((x) => x !== 1)).length < 10) return null
+  const own = maxDrawdown(daily)
+  const next = random(20230602)
+  const falls = Array.from({ length: versions }, () => {
+    for (let i = weeks.length - 1; i > 0; i--) {
+      const j = Math.floor(next() * (i + 1))
+      ;[weeks[i], weeks[j]] = [weeks[j], weeks[i]]
+    }
+    let value = 1
+    return maxDrawdown([
+      1,
+      ...weeks.flat().map((x) => {
+        value *= x
+        return value
+      }),
+    ])
+  })
+  return {
+    versions,
+    /** Orders that fell further than the strategy did. */
+    worse: falls.filter((x) => x > own + 1e-9).length,
+    typicalPct: quantile(falls, 0.5),
+    /** One order in twenty fell further than this. */
+    roughPct: quantile(falls, 0.95),
+  }
+}
+
 export type Change = {
   part: 'buy' | 'sell' | 'exit'
   /** Position in the buy or sell list. Exits have none, so theirs is zero. */
@@ -382,6 +422,7 @@ export async function appraise(
     withoutBest: withoutBest(run),
     nearby: near,
     luck,
+    order: reorder(run.daily),
     /** Percent of checks at which each condition was true, then the whole buy rule. */
     truth: {
       buy: x.buy.map((_, k) =>

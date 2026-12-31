@@ -7,6 +7,7 @@ import {
   change,
   decodeFlex,
   describe,
+  differences,
   emptyFlex,
   exitOrder,
   exits,
@@ -31,6 +32,7 @@ import {
   startFor,
   step,
   templates,
+  versus,
 } from '../src/flex'
 
 const all = Object.keys(kinds) as Kind[]
@@ -135,6 +137,50 @@ test('the verdict compares with holding and gives the first failed check as the 
   assert.equal(outcome(appraisal(), dip.idea).text, 'second')
   const clean = appraisal({ checks: [{ label: 'a', passed: true, doubt: 'x' }] })
   assert.match(outcome(clean, dip.idea).text, /passed every check/)
+})
+
+test('of two tests, the one with fewer failed checks holds up better, not the richer one', () => {
+  const made = (netPct: number, failed: number, over: object = {}) =>
+    appraisal({
+      from: 1,
+      to: 2,
+      result: { netPct, trades: 3, stillOpen: 0 },
+      checks: [0, 1, 2].map((i) => ({ label: String(i), passed: i >= failed, doubt: '' })),
+      ...over,
+    })
+  assert.deepEqual(versus(made(50, 2), made(10, 1)), {
+    title: 'Number 2 holds up better.',
+    text: 'Number 1 passed 1 of 3 checks and number 2 passed 2 of 3. Number 1 ended with more, but it has more reasons for doubt. Neither one passed everything, so neither is proven.',
+  })
+  assert.equal(
+    versus(made(50, 0), made(10, 1)).text,
+    'Number 1 passed 3 of 3 checks and number 2 passed 2 of 3.',
+  )
+  assert.equal(versus(made(50, 1), made(10, 1)).title, 'Neither holds up better.')
+  // Money made over different periods says nothing about which is richer.
+  const other = versus(made(50, 2), made(10, 1, { from: 0 })).text
+  assert.match(other, /different periods/)
+  assert.doesNotMatch(other, /ended with more/)
+  const never = made(0, 0, { result: { netPct: 0, trades: 0, stillOpen: 0 }, checks: [] })
+  assert.equal(versus(never, made(1, 0)).title, 'Only number 2 bought anything.')
+  assert.equal(versus(made(1, 0), never).title, 'Only number 1 bought anything.')
+  assert.equal(versus(never, never).title, 'Neither one bought anything.')
+})
+
+test('two strategies are compared by the settings that differ', () => {
+  assert.deepEqual(differences(dip.idea, dip.idea), [])
+  assert.deepEqual(differences(dip.idea, { ...dip.idea, stopPct: 10, every: 24 }), [
+    {
+      label: 'Sells',
+      first: 'at a 6% profit, at an 8% loss, or after 7 days',
+      second: 'at a 6% profit, at a 10% loss, or after 7 days',
+    },
+    { label: 'Checks its rules', first: 'every hour', second: 'once a day' },
+  ])
+  // Two lists of five coins are named in full, because "5 coins" would hide the difference.
+  const [coins] = differences(dip.idea, { ...dip.idea, coins: ['BTC', 'ETH', 'SOL', 'XRP', 'DOT'] })
+  assert.match(coins.first, /ADA/)
+  assert.match(coins.second, /DOT/)
 })
 
 test('a strategy that never bought says why', () => {

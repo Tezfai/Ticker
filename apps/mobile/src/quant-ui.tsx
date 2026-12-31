@@ -69,6 +69,7 @@ const labPages = new Set<string>([
   'flex-agents',
   'flex-idea',
   'flex-follow',
+  'flex-compare',
 ] satisfies LabPage['kind'][])
 export const isLabPage = (page?: { kind: string }): page is LabPage =>
   !!page && labPages.has(page.kind)

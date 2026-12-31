@@ -19,6 +19,7 @@
     "build": "npm run build --workspaces --if-present",
     "metrics": "tsx scripts/benchmark.ts",
     "quant": "tsx scripts/quant.ts",
+    "start": "tsx scripts/start.ts",
     "api": "npm run dev -w @ticker/api",
     "mobile": "npm start -w @ticker/mobile"
   },

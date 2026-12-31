@@ -9,6 +9,7 @@ import {
   type Appraisal,
   appraise,
   checksFor,
+  reorder,
   timing,
   variations,
   windowFor,
@@ -215,6 +216,8 @@ test('every setting the phone offers is one this API accepts, and it can read th
   const read = phone.parseAppraisal(answer)
   assert.equal(read.checks.length, 8)
   assert.equal(read.trades.length, r.trades.length)
+  assert.deepEqual(read.order, r.order)
+  assert.ok(read.order && read.order.roughPct >= read.order.typicalPct)
   for (const n of read.nearby)
     assert.doesNotMatch(phone.nearbyText(idea({ stopPct: 5 }) as phone.Idea, n), /undefined|NaN/)
 })
@@ -285,6 +288,33 @@ test('taking out the best trade also shrinks everything that was built on it', (
   const lost = { ...run, daily: [1000, 900], trades: [{ ...trades[0], net: -100 }] }
   assert.ok(Math.abs((withoutBest(lost as unknown as Run)?.netPct ?? 0) + 10) < 1e-9)
   assert.equal(withoutBest({ ...run, trades: [] } as unknown as Run), null)
+})
+
+test('shuffled weeks keep the result and only change the worst fall', () => {
+  // Ten good weeks and then ten bad ones: hardly any other order falls as far in one go.
+  const path = (weeks: number[]) => {
+    const daily = [1000]
+    for (const by of weeks) for (let d = 0; d < 7; d++) daily.push(daily[daily.length - 1] * by)
+    return daily
+  }
+  const [up, down] = [1.01, 0.99]
+  const grouped = reorder(path([...Array(10).fill(up), ...Array(10).fill(down)]))
+  const fall = (1 - down ** 70) * 100
+  assert.equal(grouped?.versions, 1000)
+  assert.ok((grouped?.worse ?? 9) === 0)
+  assert.ok(grouped && grouped.typicalPct < grouped.roughPct && grouped.roughPct < fall)
+  // No order can fall less than one bad week, and taking turns is the gentlest one there is.
+  const gentle = reorder(path(Array.from({ length: 20 }, (_, i) => (i % 2 ? down : up))))
+  assert.ok(gentle && gentle.typicalPct >= (1 - down ** 7) * 100 && gentle.worse > 950)
+  // The same weeks give nearly the same answer, whichever order they came in.
+  assert.ok(grouped && gentle && Math.abs(grouped.typicalPct - gentle.typicalPct) < 2)
+  assert.deepEqual(reorder(path([up, down])), null)
+  assert.equal(reorder(Array(400).fill(1000)), null)
+  // Identical weeks have only one order, so nothing is worse and every number agrees.
+  const same = reorder(path(Array(12).fill(down)))
+  assert.equal(same?.worse, 0)
+  assert.ok(same && Math.abs(same.typicalPct - (1 - down ** 84) * 100) < 1e-9)
+  assert.ok(same && Math.abs(same.roughPct - same.typicalPct) < 1e-9)
 })
 
 test('the checks use the numbers they show, and the bar for luck rises with every idea', () => {
