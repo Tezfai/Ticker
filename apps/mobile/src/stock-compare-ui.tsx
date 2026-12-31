@@ -20,6 +20,7 @@ import {
   peerRows,
   peersOf,
   stockNames,
+  terms,
   tickerOf,
 } from './stock-compare'
 import { Checkmark, Field, Notice, Screen, s, useColors } from './ui'
@@ -46,23 +47,6 @@ const peerNotes: Record<PeerMeasure, string> = {
   netMarginPct: 'Profit from each $100 of sales.',
   fcfYieldPct: 'Yearly free cash flow for each $100 of company value.',
 }
-const terms: [string, string][] = [
-  [
-    'Price to earnings',
-    'What you pay for $1 of yearly profit. A high number means buyers expect growth. There is none after a loss.',
-  ],
-  [
-    'Free cash flow',
-    'Cash left after running the business and paying for equipment. Banks and some others don’t report it in a comparable way.',
-  ],
-  ['Gross margin', 'The part of sales left after making the product.'],
-  ['Operating margin', 'The part left after running costs too.'],
-  ['Profit margin', 'The part left after everything, including tax.'],
-  [
-    'Debts vs assets',
-    'Everything it owes as a share of everything it owns. Normal levels differ a lot by business.',
-  ],
-]
 
 export function StockCompare({
   initial,

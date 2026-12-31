@@ -231,7 +231,7 @@ export function Table({
       </View>
       {rows.map(({ label, cells }) => (
         <View
-          key={label}
+          key={[label, ...cells.map((x) => x.text)].join()}
           accessible
           accessibilityLabel={`${label}, ${cells.map((x, i) => `${head[i + 1]} ${x.text}`).join(', ')}`}
           style={[row, { borderTopWidth: 1, borderColor: c.line }]}

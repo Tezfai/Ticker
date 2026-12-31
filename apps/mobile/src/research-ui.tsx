@@ -33,6 +33,7 @@ import {
   sources,
 } from './market'
 import { MarketSummary, useMarketSummary } from './market-ui'
+import { MemoLink, MemoPage } from './memo-ui'
 import { maxSymbols } from './model'
 import {
   CandleChart,
@@ -226,6 +227,7 @@ export function Instrument({
   const [scrubCandle, setScrubCandle] = useState<CandleItem | null>(null)
   const [activeEvent, setActiveEvent] = useState<Filing | null>(null)
   const [comparing, compare] = useState(false)
+  const [memo, openMemo] = useState(false)
   const [events, setEvents] = useState<SecurityEvents | null>(null)
   const [eventsLoading, setEventsLoading] = useState(section === 'USD')
   const { data, loading, note } = usePreview(`research/${symbol}`, parseStock, attempt)
@@ -315,6 +317,18 @@ export function Instrument({
     )
   }
   if (comparing) return <StockCompare initial={symbol} now={now} back={() => compare(false)} />
+  if (memo && details)
+    return (
+      <MemoPage
+        detail={details}
+        // An old list is still a list. An empty one that failed to update says nothing.
+        filings={events && (events.items.length || !events.unavailable) ? events.items : null}
+        loadingFilings={eventsLoading && !events}
+        theses={theses?.items ?? []}
+        now={now}
+        back={() => openMemo(false)}
+      />
+    )
   return (
     <Screen back={back} backDisabled={saving}>
       <View style={{ gap: 6 }}>
@@ -466,6 +480,7 @@ export function Instrument({
         </View>
       ) : null}
       {section === 'FX' ? null : <NextResults symbol={symbol} attempt={attempt} now={now} />}
+      {details && !fx ? <MemoLink onPress={() => openMemo(true)} /> : null}
       {section === 'USD' ? (
         <View style={{ gap: 12 }}>
           <View style={[s.row, { justifyContent: 'space-between' }]}>

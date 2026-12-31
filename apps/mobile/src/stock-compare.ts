@@ -42,7 +42,7 @@ export function compareChoices(symbol: string, query: string) {
 }
 
 /** Closes are not adjusted for splits, so a jump like this is more likely a split than a move. */
-const jumps = (values: number[]) =>
+export const jumps = (values: number[]) =>
   values.some((x, i) => i > 0 && (x / values[i - 1] > 1.45 || x / values[i - 1] < 0.69))
 
 /** Closes of the days on which both traded, as change from the first of those days. */
@@ -115,6 +115,25 @@ export function valueRange(history: AnnualStatement[], price: number | null) {
 
 const money = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' })
 const whole = (n: number) => `$${Math.round(n).toLocaleString('en-US')}`
+
+/** The words in the figures, for someone who does not trade. */
+export const terms: [string, string][] = [
+  [
+    'Price to earnings',
+    'What you pay for $1 of yearly profit. A high number means buyers expect growth. There is none after a loss.',
+  ],
+  [
+    'Free cash flow',
+    'Cash left after running the business and paying for equipment. Banks and some others don’t report it in a comparable way.',
+  ],
+  ['Gross margin', 'The part of sales left after making the product.'],
+  ['Operating margin', 'The part left after running costs too.'],
+  ['Profit margin', 'The part left after everything, including tax.'],
+  [
+    'Debts vs assets',
+    'Everything it owes as a share of everything it owns. Normal levels differ a lot by business.',
+  ],
+]
 
 export type FigureRow = { label: string; values: [string, string] }
 /** Both columns of the table. A dash means that the company's filing lacks the figure. */
