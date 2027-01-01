@@ -11,14 +11,17 @@ import { ActivityIndicator, Alert, Pressable, Text, View } from 'react-native'
 import Svg, { Circle } from 'react-native-svg'
 import { formatShortDate } from './chart'
 import { changeColor } from './colors'
-import { type Asset, changeText, type Quote, when } from './crypto'
+import { type Asset, changeText, priceText, type Quote, when } from './crypto'
 import { Attribution, usePreview } from './crypto-ui'
 import {
   currencyOf,
   dayMove,
+  decodeBook,
   decodeHoldings,
+  encodeBook,
   formatCents,
   freshPrices,
+  gainsOf,
   type Holdings,
   holdingSearch,
   kindNames,
@@ -26,15 +29,26 @@ import {
   type Line,
   labelOf,
   type Money,
+  type Paid,
   positionCents,
   shareText,
   signedCents,
+  validAmount,
   validUnits,
   valueHoldings,
 } from './holdings'
 import { marketStale, parseList } from './market'
-import { Card } from './quant-parts'
+import { Card, Choice } from './quant-parts'
+import { sessionStore } from './sessionStore'
 import { Button, Field, Link, Notice, s, useColors } from './ui'
+
+const store = sessionStore(SecureStore)
+/** Reads the older record of quantities alone until the first save in the new form. */
+async function readBook(key: string) {
+  const value = await store.getItem(`${key}.book`)
+  if (value !== null) return decodeBook(value)
+  return { holdings: decodeHoldings(await SecureStore.getItemAsync(key)), paid: {} }
+}
 
 /**
  * Holdings from this device, valued with the public price lists. It always asks for a whole list,
@@ -50,7 +64,12 @@ export function usePortfolio(
   peek = false,
 ) {
   const key = `ticker.holdings.${userId}`
-  const [saved, set] = useState<{ holdings: Holdings; masked: boolean; show: Money }>()
+  const [saved, set] = useState<{
+    holdings: Holdings
+    paid: Paid
+    masked: boolean
+    show: Money
+  }>()
   const [busy, setBusy] = useState(false)
   const [error, warn] = useState('')
   const waiting = (shown || peek) && !saved
@@ -58,11 +77,15 @@ export function usePortfolio(
     if (!waiting) return
     let active = true
     warn('')
-    Promise.all([key, `${key}.mask`, `${key}.currency`].map((k) => SecureStore.getItemAsync(k)))
-      .then(([value, privacy, currency]) => {
+    Promise.all([
+      readBook(key),
+      SecureStore.getItemAsync(`${key}.mask`),
+      SecureStore.getItemAsync(`${key}.currency`),
+    ])
+      .then(([book, privacy, currency]) => {
         if (active)
           set({
-            holdings: decodeHoldings(value),
+            ...book,
             masked: privacy === 'hidden',
             show: currency === 'CAD' ? 'CAD' : 'USD',
           })
@@ -80,7 +103,10 @@ export function usePortfolio(
   const holds = (kind: string) => held.some((id) => kindOf(id) === kind)
   const us = usePreview('markets/USD', parseList, attempt, shown && holds('USD'))
   const ca = usePreview('markets/CAD', parseList, attempt, shown && holds('CAD'))
-  const mixed = held.some((id) => currencyOf(id) !== show)
+  const paid = saved?.paid
+  const mixed = held.some(
+    (id) => currencyOf(id) !== show || (paid?.[id] && paid[id].currency !== show),
+  )
   const fx = usePreview('markets/FX', parseList, attempt, shown && mixed)
   const pair = fx.data?.prices.get('USDCAD')
   const rate = pair && !marketStale(pair.at, now) ? pair : null
@@ -92,12 +118,16 @@ export function usePortfolio(
     () => valueHoldings(holdings ?? {}, prices, show, rate?.price ?? null),
     [holdings, prices, show, rate],
   )
-  async function keep(suffix: string, value: string, next: Partial<NonNullable<typeof saved>>) {
+  const gains = useMemo(
+    () => gainsOf(valued.lines, paid ?? {}, show, rate?.price ?? null),
+    [valued, paid, show, rate],
+  )
+  async function keep(write: () => Promise<void>, next: Partial<NonNullable<typeof saved>>) {
     if (busy || !saved) return false
     setBusy(true)
     warn('')
     try {
-      await SecureStore.setItemAsync(`${key}${suffix}`, value)
+      await write()
       set({ ...saved, ...next })
       return true
     } catch {
@@ -109,30 +139,46 @@ export function usePortfolio(
   }
   return {
     holdings,
+    paid: paid ?? {},
     held,
     masked: saved?.masked ?? true,
     show,
     rate,
     prices,
     valued,
+    gains,
     busy,
     error,
     warn,
     loading: us.loading || ca.loading || fx.loading,
     note: us.note || ca.note || fx.note,
-    save: (next: Holdings) => keep('', JSON.stringify(next), { holdings: next }),
+    save: (holdings: Holdings, paid: Paid) =>
+      keep(
+        async () => {
+          await store.setItem(`${key}.book`, encodeBook(holdings, paid))
+          // The older record would keep holdings that are removed later.
+          await SecureStore.deleteItemAsync(key).catch(() => undefined)
+        },
+        { holdings, paid },
+      ),
     toggleMask: () => {
       const masked = !saved?.masked
-      return keep('.mask', masked ? 'hidden' : 'visible', { masked })
+      return keep(() => SecureStore.setItemAsync(`${key}.mask`, masked ? 'hidden' : 'visible'), {
+        masked,
+      })
     },
     toggleCurrency: () => {
       const next = show === 'USD' ? 'CAD' : 'USD'
-      return keep('.currency', next, { show: next })
+      return keep(() => SecureStore.setItemAsync(`${key}.currency`, next), { show: next })
     },
   }
 }
 export type PortfolioHandle = ReturnType<typeof usePortfolio>
 
+const currencies = [
+  { key: 'USD', label: 'USD' },
+  { key: 'CAD', label: 'CAD' },
+] as const
 const unitName = (id: string) => (kindOf(id) === 'coin' ? labelOf(id).symbol : 'shares')
 const list = (ids: string[]) => {
   const names = ids.map((id) => labelOf(id).symbol)
@@ -182,11 +228,16 @@ export function Portfolio({
   const [editing, edit] = useState<string | 'add'>()
   const [query, search] = useState('')
   const [units, enter] = useState('')
-  const { holdings, held, masked, show, valued, busy, error, warn } = book
+  const [amount, pay] = useState('')
+  const [payWith, setPayWith] = useState<Money>('USD')
+  const { holdings, paid, held, masked, show, valued, gains, busy, error, warn } = book
   if (!holdings) return error ? <Notice message={error} /> : <ActivityIndicator color={c.accent} />
   function choose(id?: string) {
     edit(id)
     enter(id && id !== 'add' ? (holdings?.[id] ?? '') : '')
+    const spent = id ? paid[id] : undefined
+    pay(spent?.amount ?? '')
+    setPayWith(spent?.currency ?? (id && kindOf(id) !== 'coin' ? currencyOf(id) : show))
     search('')
     warn('')
   }
@@ -197,10 +248,20 @@ export function Portfolio({
       warn('Enter a positive quantity with up to 15 whole digits and 12 decimal places.')
       return
     }
+    const spent = amount.trim().replace(/^\./, '0.')
+    if (!remove && spent && !validAmount(spent)) {
+      warn('Enter what you paid as a number above zero, such as 1250.50, or leave it empty.')
+      return
+    }
     const next = { ...holdings }
+    const nextPaid = { ...paid }
+    delete nextPaid[editing]
     if (remove) delete next[editing]
-    else next[editing] = value
-    if (await book.save(next)) choose()
+    else {
+      next[editing] = value
+      if (spent) nextPaid[editing] = { amount: spent, currency: payWith }
+    }
+    if (await book.save(next, nextPaid)) choose()
   }
   if (editing === 'add') {
     const matches = holdingSearch(query)
@@ -229,6 +290,11 @@ export function Portfolio({
   }
   if (editing) {
     const { symbol, name } = labelOf(editing)
+    const unit = kindOf(editing) === 'coin' ? symbol : 'share'
+    const each = validUnits(units) && validAmount(amount) ? Number(amount) / Number(units) : null
+    // More units with the same payment would show a gain that isn't there.
+    const unmatched =
+      amount !== '' && units !== holdings[editing] && amount === paid[editing]?.amount
     return (
       <>
         <Link label="Cancel" disabled={busy} onPress={() => choose()} />
@@ -247,6 +313,24 @@ export function Portfolio({
           onChangeText={enter}
           maxLength={28}
         />
+        <View style={{ gap: 9 }}>
+          <Field
+            label="What you paid in total (optional)"
+            placeholder="0.00"
+            keyboardType="decimal-pad"
+            value={amount}
+            onChangeText={pay}
+            maxLength={18}
+          />
+          <Choice options={currencies} value={payWith} onChange={setPayWith} />
+          <Text style={[s.small, { color: c.muted }]}>
+            {unmatched
+              ? 'You changed the quantity. Change what you paid too, so that it covers all of it.'
+              : each
+                ? `That is about ${priceText(each)} ${payWith} for each ${unit}.`
+                : 'Enter the amount for everything you hold, with fees if you like, to see your gain or loss. Leave it empty if you don’t know.'}
+          </Text>
+        </View>
         {error ? <Notice message={error} /> : null}
         <Button label="Save holding" busy={busy} onPress={() => void save()} />
         <Link label={`Open the ${symbol} page`} disabled={busy} onPress={() => open(editing)} />
@@ -258,7 +342,7 @@ export function Portfolio({
             onPress={() =>
               Alert.alert(
                 'Remove this holding?',
-                'The quantity will be removed from this device.',
+                'The quantity and what you paid will be removed from this device.',
                 [
                   { text: 'Cancel', style: 'cancel' },
                   { text: 'Remove', style: 'destructive', onPress: () => void save(true) },
@@ -391,6 +475,23 @@ export function Portfolio({
             latest day{day.left.length ? `, without ${list(day.left)}` : ''}
           </Text>
         ) : null}
+        {gains.total ? (
+          <Text style={[s.small, { color: c.muted }]}>
+            <Text style={{ color: changeColor(gains.total.pct, c), fontWeight: '600' }}>
+              {masked ? '' : `${signedCents(Number(gains.total.cents))} · `}
+              {changeText(gains.total.pct)}
+            </Text>{' '}
+            against what you paid{gains.left.length ? `, without ${list(gains.left)}` : ''}
+          </Text>
+        ) : gains.needsRate ? (
+          <Text style={[s.small, { color: c.muted }]}>
+            Your gain or loss needs the exchange rate. Refresh to try again.
+          </Text>
+        ) : total !== null ? (
+          <Text style={[s.small, { color: c.muted }]}>
+            To see your gain or loss, tap a holding and enter what you paid.
+          </Text>
+        ) : null}
         {total !== null && oldest ? (
           <Text style={[s.small, { color: c.muted }]}>
             Oldest price · {oldest.at.length > 10 ? when(oldest.at) : formatShortDate(oldest.at)}
@@ -436,6 +537,7 @@ export function Portfolio({
         </View>
         {(lines.length ? lines.map((x) => x.id) : held).map((id) => {
           const line = byId.get(id)
+          const gain = gains.each.get(id)
           const price = book.prices.get(id)
           const { symbol, name } = labelOf(id)
           // Without a total there is no exchange rate to rely on, so show the price's own currency.
@@ -459,6 +561,15 @@ export function Portfolio({
                   {masked ? name : `${holdings[id]} ${unitName(id)}`}
                   {line ? ` · ${shareText(line.tenths, line.cents)}` : ''}
                 </Text>
+                {gain ? (
+                  <Text style={[s.small, { color: c.muted, fontVariant: ['tabular-nums'] }]}>
+                    {gain.cents < 0n ? 'Loss ' : 'Gain '}
+                    <Text style={{ color: changeColor(gain.pct, c) }}>
+                      {masked ? '' : `${signedCents(Number(gain.cents))} · `}
+                      {changeText(gain.pct)}
+                    </Text>
+                  </Text>
+                ) : null}
               </View>
               <View style={{ alignItems: 'flex-end', gap: 4 }}>
                 <Text style={[s.label, { color: c.ink, fontVariant: ['tabular-nums'] }]}>
@@ -487,11 +598,19 @@ export function Portfolio({
         })}
       </View>
       <Text style={[s.small, { color: c.muted }]}>
-        Holdings stay on this device. {masked ? 'Editing reveals the quantity. ' : ''}
+        Holdings stay on this device.{' '}
+        {masked ? 'Editing reveals the quantity and what you paid. ' : ''}
+        {gains.total
+          ? 'Gain or loss is today’s value minus what you paid. It leaves out dividends, taxes and anything you sold. '
+          : ''}
         {held.some((id) => kindOf(id) !== 'coin')
           ? 'Latest day means 24 hours for coins and the last trading day for stocks. '
           : ''}
-        {book.rate && total !== null && lines.some((x) => x.currency !== show)
+        {book.rate &&
+        total !== null &&
+        lines.some(
+          (x) => x.currency !== show || (gains.each.has(x.id) && paid[x.id].currency !== show),
+        )
           ? `Converted at ${book.rate.price.toFixed(4)} CAD for 1 USD, Bank of Canada, ${formatShortDate(book.rate.at)}.`
           : ''}
       </Text>

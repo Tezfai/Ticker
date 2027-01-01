@@ -4,13 +4,18 @@ import { type Asset, type Quote, stalePrice } from '../src/crypto'
 import {
   allocation,
   dayMove,
+  decodeBook,
   decodeHoldings,
+  encodeBook,
   formatCents,
   freshPrices,
+  gainsOf,
   holdingSearch,
   type Money,
+  type Paid,
   positionCents,
   signedCents,
+  validAmount,
   validUnits,
   valueHoldings,
 } from '../src/holdings'
@@ -127,6 +132,69 @@ test('coins go stale after 15 minutes and stock prices after seven days', () => 
     'bitcoin',
   ])
   assert.deepEqual(value({ AAPL: '1' }, 'USD', 1.5, now + 7 * 86_400_000).missing, ['AAPL'])
+})
+
+test('quantities and payments are saved together and a damaged record is refused', () => {
+  const paid: Paid = { AAPL: { amount: '450.25', currency: 'CAD' } }
+  const holdings = { AAPL: '3', bitcoin: '0.5' }
+  assert.deepEqual(decodeBook(encodeBook(holdings, paid)), { holdings, paid })
+  assert.deepEqual(decodeBook(encodeBook({}, {})), { holdings: {}, paid: {} })
+  const bad = [
+    '{}',
+    'null',
+    '{"units":{"AAPL":"3"}}',
+    '{"units":{"AAPL":"3"},"paid":[]}',
+    '{"units":{"AAPL":"3"},"paid":{"KO":{"amount":"5","currency":"USD"}}}',
+    '{"units":{"AAPL":"3"},"paid":{"AAPL":null}}',
+    '{"units":{"AAPL":"3"},"paid":{"AAPL":{"amount":"5","currency":"EUR"}}}',
+    '{"units":{"AAPL":"3"},"paid":{"AAPL":{"amount":5,"currency":"USD"}}}',
+  ]
+  for (const value of bad) assert.throws(() => decodeBook(value), value)
+  for (const amount of ['0', '0.00', '-5', '1,000', '1.005', '', '1e3', '5.'])
+    assert.equal(validAmount(amount), false, amount)
+  for (const amount of ['0.01', '1250.5', '999999999999999.99'])
+    assert.equal(validAmount(amount), true, amount)
+})
+
+test('gain or loss is today’s value minus what was paid', () => {
+  const held = { AAPL: '3', XOM: '5', KO: '1' }
+  const { lines } = valueHoldings(
+    held,
+    freshPrices(Object.keys(held), coins, { USD: new Map([...markets.USD, stock('KO', 70)]) }, now),
+    'USD',
+    null,
+  )
+  const gains = gainsOf(
+    lines,
+    { AAPL: { amount: '400', currency: 'USD' }, XOM: { amount: '600', currency: 'USD' } },
+    'USD',
+    null,
+  )
+  // Apple: 600 now for 400 paid. Exxon: 500 now for 600 paid. Together 1,100 for 1,000.
+  assert.deepEqual(gains.each.get('AAPL'), { cents: 20000n, pct: 50 })
+  assert.equal(gains.each.get('XOM')?.cents, -10000n)
+  assert.deepEqual(gains.total, { cents: 10000n, pct: 10 })
+  assert.deepEqual([gains.left, gains.needsRate], [['KO'], false])
+  assert.equal(gainsOf(lines, {}, 'USD', null).total, null)
+  assert.equal(gainsOf([], { AAPL: { amount: '1', currency: 'USD' } }, 'USD', null).total, null)
+})
+
+test('a payment in the other currency uses the same rate on both sides', () => {
+  // 3 Apple shares are worth 600 US dollars, or 900 Canadian dollars at 1.5. Paid: 750 CAD.
+  const paid: Paid = { AAPL: { amount: '750', currency: 'CAD' } }
+  const held = { AAPL: '3' }
+  const cad = gainsOf(value(held, 'CAD').lines, paid, 'CAD', 1.5)
+  const usd = gainsOf(value(held, 'USD').lines, paid, 'USD', 1.5)
+  assert.deepEqual([cad.total?.cents, usd.total?.cents], [15000n, 10000n])
+  assert.equal(cad.total?.pct, 20)
+  assert.equal(usd.total?.pct, 20)
+
+  // The total needs no rate here, but the gain does.
+  const without = gainsOf(value(held, 'USD', null).lines, paid, 'USD', null)
+  assert.deepEqual([without.total, without.left, without.needsRate], [null, ['AAPL'], true])
+  // One Canadian cent rounds to a US cent at 1.5 and to nothing at 2.5.
+  const cent: Paid = { AAPL: { amount: '0.01', currency: 'CAD' } }
+  assert.equal(gainsOf(value(held).lines, cent, 'USD', 2.5).total, null)
 })
 
 test('shares are in tenths, add up to exactly 100% and keep huge values exact', () => {

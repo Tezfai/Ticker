@@ -56,6 +56,31 @@ export function decodeHoldings(value: string | null): Holdings {
   return obj
 }
 
+/** What the reader paid in total for a holding, in the currency they paid with. */
+export type Paid = Record<string, { amount: string; currency: Money }>
+export const validAmount = (s: string) => validUnits(s) && /^\d+(?:\.\d{1,2})?$/.test(s)
+
+/** Quantities and what was paid are saved as one text, so a save never leaves only half of a change. */
+export const encodeBook = (units: Holdings, paid: Paid) => JSON.stringify({ units, paid })
+export function decodeBook(value: string): { holdings: Holdings; paid: Paid } {
+  const { units, paid } = JSON.parse(value) ?? {}
+  const holdings = decodeHoldings(JSON.stringify(units ?? null))
+  if (
+    !paid ||
+    typeof paid !== 'object' ||
+    Array.isArray(paid) ||
+    Object.entries<Partial<Paid[string]> | null>(paid).some(
+      ([id, x]) =>
+        !Object.hasOwn(holdings, id) ||
+        typeof x?.amount !== 'string' ||
+        !validAmount(x.amount) ||
+        (x.currency !== 'USD' && x.currency !== 'CAD'),
+    )
+  )
+    throw new Error()
+  return { holdings, paid }
+}
+
 /** A decimal as a whole number and its count of decimal places, without binary rounding. */
 function exact(value: string | number) {
   const [text, exponent = '0'] = String(value).split('e')
@@ -184,6 +209,39 @@ export function dayMove(lines: Line[]) {
   }
   return before > 0 ? { cents: Math.round(move), pct: (move / before) * 100, left } : null
 }
+
+export type Gain = { cents: bigint; pct: number }
+/**
+ * Today's value minus what was paid, in the currency on screen. Both sides use today's exchange
+ * rate, so the percentage is the same in either currency, apart from rounding to cents.
+ */
+export function gainsOf(lines: Line[], paid: Paid, show: Money, rate: number | null) {
+  const each = new Map<string, Gain>()
+  const left: string[] = []
+  let needsRate = false
+  let gain = 0n
+  let cost = 0n
+  for (const { id, cents } of lines) {
+    const x = Object.hasOwn(paid, id) ? paid[id] : undefined
+    const foreign = x !== undefined && x.currency !== show
+    if (foreign && rate === null) needsRate = true
+    if (!x || (foreign && rate === null)) {
+      left.push(id)
+      continue
+    }
+    const spent = foreign ? positionCents(x.amount, 1, show, rate ?? 0) : positionCents(x.amount, 1)
+    // A cent paid in Canadian dollars can round to nothing in US dollars.
+    if (spent === 0n) {
+      left.push(id)
+      continue
+    }
+    each.set(id, { cents: cents - spent, pct: percentOf(cents - spent, spent) })
+    gain += cents - spent
+    cost += spent
+  }
+  return { each, left, needsRate, total: cost ? { cents: gain, pct: percentOf(gain, cost) } : null }
+}
+const percentOf = (part: bigint, whole: bigint) => (Number(part) / Number(whole)) * 100
 
 export function formatCents(value: bigint) {
   const dollars = String(value / 100n).replace(/\B(?=(\d{3})+(?!\d))/g, ',')
