@@ -21,6 +21,7 @@ import {
   formatMultiple,
   formatPercent,
   missingFigures,
+  noValueReason,
   runDcfScenario,
   type ScenarioPreset,
   statementFcf,
@@ -280,7 +281,25 @@ function ValuationLab({
     setTerminalMultiple(baseDefaults.terminalMultiple)
   }, [baseDefaults])
 
-  if (!anchor) return null
+  if (!anchor) {
+    const reason = noValueReason(statement)
+    return reason ? (
+      <View
+        style={{
+          backgroundColor: c.panel,
+          borderColor: c.line,
+          borderWidth: 1,
+          borderRadius: 18,
+          padding: 16,
+          gap: 8,
+        }}
+      >
+        <Text style={[s.label, { color: c.ink, fontSize: 18 }]}>Valuation lab</Text>
+        <Text style={[s.body, { color: c.ink }]}>No value for this company</Text>
+        <Text style={[s.small, { color: c.muted }]}>{reason}</Text>
+      </View>
+    ) : null
+  }
 
   const activeResult = runDcfScenario(
     { ...anchor, growthRatePct, discountRatePct, terminalMultiple },
@@ -359,7 +378,7 @@ function ValuationLab({
             </View>
           </View>
           <Text style={[s.small, { color: c.muted }]}>
-            5-year DCF from audited SEC {anchor.cashFlowLabel.toLowerCase()}
+            5-year DCF from audited SEC free cash flow
           </Text>
         </View>
         {expanded ? (
@@ -574,7 +593,7 @@ function ValuationLab({
             }}
           >
             <View style={[s.row, { justifyContent: 'space-between' }]}>
-              <Text style={[s.small, { color: c.muted }]}>Base {anchor.cashFlowLabel}</Text>
+              <Text style={[s.small, { color: c.muted }]}>Base free cash flow</Text>
               <Text style={[s.small, { color: c.ink, fontVariant: ['tabular-nums'] }]}>
                 {formatCompactUsd(anchor.baseCashFlow)}
               </Text>

@@ -10,6 +10,7 @@ import {
   formatMultiple,
   formatPercent,
   missingFigures,
+  noValueReason,
   runDcfScenario,
   statementFcf,
 } from '../src/valuation'
@@ -105,7 +106,6 @@ test('deterministic 5-year DCF math and Bear/Base/Bull presets behave monotonica
   const anchor = extractDcfAnchor(latest)
   assert.deepEqual(anchor, {
     baseCashFlow: 100_000_000,
-    cashFlowLabel: 'Free cash flow',
     cash: 50_000_000,
     dilutedShares: 10_000_000,
   })
@@ -117,7 +117,6 @@ test('deterministic 5-year DCF math and Bear/Base/Bull presets behave monotonica
   const exact = runDcfScenario(
     {
       baseCashFlow: 100_000_000,
-      cashFlowLabel: 'Free cash flow',
       cash: 0,
       dilutedShares: 10_000_000,
       growthRatePct: 0,
@@ -142,4 +141,23 @@ test('deterministic 5-year DCF math and Bear/Base/Bull presets behave monotonica
     runDcfScenario({ ...anchor, growthRatePct: 10, discountRatePct: 0, terminalMultiple: 15 }, 100),
     null,
   )
+})
+
+test('a value needs free cash flow that is known and above zero', () => {
+  const full = { operatingCashFlow: 100, capex: 40, dilutedShares: 10 }
+  assert.equal(extractDcfAnchor(mkYear(2025, full))?.baseCashFlow, 60)
+  assert.equal(noValueReason(mkYear(2025, full)), null)
+
+  // Cash from operations never stands in, whether spending is unknown or larger than it.
+  const cases: [AnnualStatement['metrics'], RegExp][] = [
+    [{ operatingCashFlow: 100, dilutedShares: 10 }, /no usable figure/],
+    [{ ...full, capex: 130 }, /had none \(−\$30\)/],
+    [{ ...full, capex: 100 }, /had none \(\$0\)/],
+    [{ operatingCashFlow: 100, capex: 40 }, /no usable share count/],
+  ]
+  for (const [metrics, reason] of cases) {
+    const statement = mkYear(2025, metrics)
+    assert.equal(extractDcfAnchor(statement), null)
+    assert.match(noValueReason(statement) ?? '', reason)
+  }
 })

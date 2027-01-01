@@ -32,7 +32,7 @@ Show a line chart in every market row with at least two valid points. Use the sa
 
 The USD settings screen also contains SEC filings and a private Tiingo summary. Identify SPY as the proxy and label incomplete coverage. A stock can count as up or down inside the SPY neutral band. US detail shows Finnhub’s quote time. Annual financials link to SEC filings.
 
-Stock details open on a line of daily closing prices. Offer **Line** and **Candles** when all four daily prices are available. The line range covers closes and the candle range covers lows through highs. FX detail uses daily averages. Color each daily line by the change between its two latest observations, which can differ from the US session quote. Show stale history in gray with a label after seven days. Each candle keeps its own open-to-close direction.
+Stock details open on a line of daily closing prices. Offer **Line** and **Candles** when all four daily prices are available. The line range covers closes and the candle range covers lows through highs. FX detail uses daily averages. When a company can’t be valued, keep the Valuation lab card and say why in plain words. Never fill the gap with a weaker number. Color each daily line by the change between its two latest observations, which can differ from the US session quote. Show stale history in gray with a label after seven days. Each candle keeps its own open-to-close direction.
 
 ## Quant Lab
 

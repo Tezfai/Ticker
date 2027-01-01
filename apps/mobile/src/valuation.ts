@@ -40,7 +40,6 @@ export type ComputedMetrics = {
 
 export type DcfInputs = {
   baseCashFlow: number
-  cashFlowLabel: 'Free cash flow' | 'Operating cash flow'
   cash: number
   dilutedShares: number
   growthRatePct: number
@@ -258,23 +257,24 @@ export function runDcfScenario(
   }
 }
 
-export function extractDcfAnchor(statement: AnnualStatement): {
-  baseCashFlow: number
-  cashFlowLabel: 'Free cash flow' | 'Operating cash flow'
-  cash: number
-  dilutedShares: number
-} | null {
-  const shares = statement.metrics.dilutedShares
-  if (!positive(shares)) return null
+/** Free cash flow only. Cash from operations ignores spending on equipment, so a value would look too high. */
+export function extractDcfAnchor(
+  statement: AnnualStatement,
+): Pick<DcfInputs, 'baseCashFlow' | 'cash' | 'dilutedShares'> | null {
+  const { cash, dilutedShares } = statement.metrics
   const fcf = statementFcf(statement)
-  const ocf = statement.metrics.operatingCashFlow
-  const cash =
-    finite(statement.metrics.cash) && statement.metrics.cash >= 0 ? statement.metrics.cash : 0
-  if (positive(fcf)) {
-    return { baseCashFlow: fcf, cashFlowLabel: 'Free cash flow', cash, dilutedShares: shares }
-  }
-  if (positive(ocf)) {
-    return { baseCashFlow: ocf, cashFlowLabel: 'Operating cash flow', cash, dilutedShares: shares }
-  }
+  if (!positive(dilutedShares) || !positive(fcf)) return null
+  return { baseCashFlow: fcf, cash: finite(cash) && cash >= 0 ? cash : 0, dilutedShares }
+}
+
+/** Says why a company gets no value, so that a missing section doesn't look like a fault. */
+export function noValueReason(statement: AnnualStatement): string | null {
+  const fcf = statementFcf(statement)
+  if (fcf === null)
+    return 'This model starts from free cash flow: the cash left after running the business and paying for buildings and equipment. Ticker found no usable figure for that in this filing, and a value without it would be a guess.'
+  if (fcf <= 0)
+    return `This model needs cash left over at the end of the year. After paying for buildings and equipment, this company had none (${formatCompactUsd(fcf)}), so the arithmetic doesn’t work here. That can also happen while a company is investing heavily.`
+  if (!positive(statement.metrics.dilutedShares))
+    return 'This model ends by dividing the value by the number of shares. Ticker found no usable share count in this filing, so there is no value per share.'
   return null
 }

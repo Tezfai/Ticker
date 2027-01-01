@@ -104,7 +104,7 @@ export function alignYears(a: AnnualStatement[], b: AnnualStatement[], measure: 
 export function valueRange(history: AnnualStatement[], price: number | null) {
   const latest = history.at(-1)
   const anchor = latest && extractDcfAnchor(latest)
-  if (anchor?.cashFlowLabel !== 'Free cash flow') return null
+  if (!anchor) return null
   const cagr = computeMetrics(history, price)?.revenueCagrPct ?? null
   const cases = (['bear', 'base', 'bull'] as const).map((preset) =>
     runDcfScenario({ ...anchor, ...buildPresetParams(preset, cagr) }, price),
