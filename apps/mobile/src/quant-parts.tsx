@@ -6,7 +6,7 @@ import Hourglass from 'lucide-react-native/icons/hourglass'
 import Minus from 'lucide-react-native/icons/minus'
 import Plus from 'lucide-react-native/icons/plus'
 import { type ReactNode, useState } from 'react'
-import { Pressable, Text, View } from 'react-native'
+import { Pressable, Text, useWindowDimensions, View } from 'react-native'
 import { changeColor } from './colors'
 import { usd, type Verdict, verdicts } from './quant'
 import { s, useColors } from './ui'
@@ -423,12 +423,15 @@ export function Choice<T extends string | number>({
   onChange: (key: T) => void
 }) {
   const c = useColors()
+  // With larger text, equal widths would cut a long label. Each then takes its own width and wraps.
+  const large = useWindowDimensions().fontScale > 1.15
   return (
     <View
       style={[
         s.row,
         {
           gap: 4,
+          flexWrap: large ? 'wrap' : 'nowrap',
           backgroundColor: c.panel,
           padding: 3,
           borderRadius: 14,
@@ -444,7 +447,7 @@ export function Choice<T extends string | number>({
           accessibilityState={{ checked: key === value }}
           onPress={() => onChange(key)}
           style={{
-            flex: 1,
+            ...(large ? { flexGrow: 1, paddingHorizontal: 10 } : { flex: 1 }),
             minHeight: 44,
             borderRadius: 11,
             justifyContent: 'center',

@@ -40,7 +40,8 @@ import {
 import { marketStale, parseList } from './market'
 import { Card, Choice } from './quant-parts'
 import { sessionStore } from './sessionStore'
-import { Button, Field, Link, Notice, s, useColors } from './ui'
+import { twoWays, typedNumber } from './typed'
+import { Button, Field, Link, Notice, s, useAndroidBack, useColors } from './ui'
 
 const store = sessionStore(SecureStore)
 /** Reads the older record of quantities alone until the first save in the new form. */
@@ -231,6 +232,7 @@ export function Portfolio({
   const [amount, pay] = useState('')
   const [payWith, setPayWith] = useState<Money>('USD')
   const { holdings, paid, held, masked, show, valued, gains, busy, error, warn } = book
+  useAndroidBack(editing ? () => choose() : undefined, busy)
   if (!holdings) return error ? <Notice message={error} /> : <ActivityIndicator color={c.accent} />
   function choose(id?: string) {
     edit(id)
@@ -243,12 +245,15 @@ export function Portfolio({
   }
   async function save(remove = false) {
     if (!editing || editing === 'add' || !holdings) return
-    const value = units.trim().replace(/^\./, '0.')
+    const value = typedNumber(units)
     if (!remove && !validUnits(value)) {
-      warn('Enter a positive quantity with up to 15 whole digits and 12 decimal places.')
+      warn(
+        twoWays(units) ??
+          'Enter a positive quantity with up to 15 whole digits and 12 decimal places.',
+      )
       return
     }
-    const spent = amount.trim().replace(/^\./, '0.')
+    const spent = typedNumber(amount, 2)
     if (!remove && spent && !validAmount(spent)) {
       warn('Enter what you paid as a number above zero, such as 1250.50, or leave it empty.')
       return
@@ -291,7 +296,11 @@ export function Portfolio({
   if (editing) {
     const { symbol, name } = labelOf(editing)
     const unit = kindOf(editing) === 'coin' ? symbol : 'share'
-    const each = validUnits(units) && validAmount(amount) ? Number(amount) / Number(units) : null
+    const [typedUnits, typedAmount] = [typedNumber(units), typedNumber(amount, 2)]
+    const each =
+      validUnits(typedUnits) && validAmount(typedAmount)
+        ? Number(typedAmount) / Number(typedUnits)
+        : null
     // More units with the same payment would show a gain that isn't there.
     const unmatched =
       amount !== '' && units !== holdings[editing] && amount === paid[editing]?.amount
@@ -310,7 +319,10 @@ export function Portfolio({
           placeholder="0.00"
           keyboardType="decimal-pad"
           value={units}
-          onChangeText={enter}
+          onChangeText={(text) => {
+            enter(text)
+            warn('')
+          }}
           maxLength={28}
         />
         <View style={{ gap: 9 }}>
@@ -319,7 +331,10 @@ export function Portfolio({
             placeholder="0.00"
             keyboardType="decimal-pad"
             value={amount}
-            onChangeText={pay}
+            onChangeText={(text) => {
+              pay(text)
+              warn('')
+            }}
             maxLength={18}
           />
           <Choice options={currencies} value={payWith} onChange={setPayWith} />

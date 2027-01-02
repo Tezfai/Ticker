@@ -32,6 +32,7 @@ import {
 } from '../src/risk'
 import type { ScreenerStockRow } from '../src/screener'
 import { groupOf, groups } from '../src/sectors'
+import { twoWays, typedNumber } from '../src/typed'
 
 const now = Date.parse('2026-12-22T18:00:00Z')
 const at = new Date(now).toISOString()
@@ -154,6 +155,23 @@ test('quantities and payments are saved together and a damaged record is refused
     assert.equal(validAmount(amount), false, amount)
   for (const amount of ['0.01', '1250.5', '999999999999999.99'])
     assert.equal(validAmount(amount), true, amount)
+})
+
+test('a comma from the number keypad is never read as a different number', () => {
+  const read = { '3,50': '3.50', ',5': '0.5', '.5': '0.5', '0,125': '0.125', '1 250,50': '1250.50' }
+  for (const [raw, value] of Object.entries(read)) assert.equal(typedNumber(raw), value, raw)
+  for (const raw of ['1,250.50', '1.250,50', ' $1250.50 '])
+    assert.equal(typedNumber(raw), '1250.50')
+  assert.equal(typedNumber('1,500,000'), '1500000')
+  // A thousand and a half, or 1.5: refused, with both ways out explained.
+  assert.equal(validUnits(typedNumber('1,500')), false)
+  assert.match(twoWays('1,500') ?? '', /Type 1500 .* or 1,5000 /)
+  assert.equal(typedNumber('1,5000'), '1.5000')
+  // Money has at most two decimal places, so this can only be a thousand and a half.
+  assert.equal(typedNumber('1,500', 2), '1500')
+  for (const raw of ['3,50', '1500', '0,125', '1,500,000', 'abc']) assert.equal(twoWays(raw), null)
+  for (const raw of ['1,2,3', '1.2.3', '12,34.5', '-5', 'abc', ''])
+    assert.equal(validUnits(typedNumber(raw)), false, raw)
 })
 
 test('gain or loss is today’s value minus what was paid', () => {

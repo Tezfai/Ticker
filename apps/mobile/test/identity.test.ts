@@ -156,3 +156,44 @@ test('an interrupted refresh preserves the last complete session', async () => {
   await store.removeItem('session')
   assert.equal(items.size, 0)
 })
+
+test('closing the app at any point of a save leaves the old or the new record', async () => {
+  const [older, newer] = ['a'.repeat(4000), 'b'.repeat(5500)]
+  const phone = (disk: Map<string, string>, life = Number.POSITIVE_INFINITY) => {
+    let left = life
+    const step = () => {
+      if (left-- <= 0) throw new Error('closed')
+    }
+    return sessionStore({
+      async getItemAsync(k) {
+        step()
+        return disk.get(k) ?? null
+      },
+      async setItemAsync(k, v) {
+        step()
+        disk.set(k, v)
+      },
+      async deleteItemAsync(k) {
+        step()
+        disk.delete(k)
+      },
+    })
+  }
+  const before = new Map<string, string>()
+  await phone(before).setItem('book', older)
+  const seen = new Set<string | null>()
+  for (let life = 0; ; life++) {
+    const disk = new Map(before)
+    const closed = await phone(disk, life)
+      .setItem('book', newer)
+      .then(
+        () => false,
+        () => true,
+      )
+    const value = await phone(disk).getItem('book')
+    assert.ok(value === older || value === newer, `damaged after ${life} steps`)
+    seen.add(value)
+    if (!closed) break
+  }
+  assert.equal(seen.size, 2)
+})

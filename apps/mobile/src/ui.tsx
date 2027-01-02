@@ -74,6 +74,18 @@ export function ThemeSwitch() {
   )
 }
 
+/** Runs instead of leaving the app when Android's own Back is pressed. */
+export function useAndroidBack(goBack?: () => void, disabled = false) {
+  useEffect(() => {
+    if (Platform.OS !== 'android' || !goBack) return
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (!disabled) goBack()
+      return true
+    })
+    return () => subscription.remove()
+  }, [goBack, disabled])
+}
+
 export function Screen({
   children,
   actions,
@@ -111,15 +123,7 @@ export function Screen({
   useEffect(() => {
     if (!refreshing) setPulling(false)
   }, [refreshing])
-  useEffect(() => {
-    const goBack = back ?? close
-    if (Platform.OS !== 'android' || !goBack) return
-    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
-      if (!backDisabled) goBack()
-      return true
-    })
-    return () => subscription.remove()
-  }, [back, backDisabled, close])
+  useAndroidBack(back ?? close, backDisabled)
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: c.bg }}>
       <KeyboardAvoidingView

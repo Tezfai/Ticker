@@ -47,6 +47,7 @@ test('theses validate catalog assets, anchor entry prices and append immutable v
   assert.equal(parseTargetPrice('215.50'), 215.5)
   assert.equal(parseTargetPrice('-5'), 'invalid')
   assert.equal(parseTargetPrice('abc'), 'invalid')
+  assert.equal(parseTargetPrice('215,50'), 215.5)
 
   const v1 = createThesis(baseDraft, 't-1', start)
   assert.equal(v1.versions.length, 1)

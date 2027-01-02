@@ -12,7 +12,7 @@ import { client, logOut } from './client'
 import type { BlockedMember } from './community'
 import { type Asset, assets, coinSearch, ids } from './crypto'
 import { Home } from './crypto-home'
-import { ResearchMetricsCard, setActiveUsageUser } from './metrics-ui'
+import { ResearchMetricsCard } from './metrics-ui'
 import {
   blankProfile,
   experience,
@@ -25,6 +25,7 @@ import {
 import { avatarLink, choosePhoto, readProfile, savePins, saveProfile } from './profiles'
 import { AccountabilityCard } from './theses-ui'
 import { Button, Checkmark, Field, Heading, Link, Notice, Screen, s, useColors } from './ui'
+import { setActiveUsageUser } from './usage'
 
 type Step = 1 | 2 | 3
 type Member = { id: string; email?: string }

@@ -32,6 +32,7 @@ import {
 import { type Asset, changeText, type Quote, stalePrice, when } from './crypto'
 import { type Market, type MarketPrice, marketStale } from './market'
 import { sessionStore } from './sessionStore'
+import { twoWays } from './typed'
 import { Button, Field, Heading, Link, Notice, Screen, s, useColors } from './ui'
 
 const store = sessionStore(SecureStore)
@@ -409,7 +410,7 @@ export function AlertSection({
     if (kind !== 'sec_filing') {
       const value = parseThreshold(target)
       if (value === null || value === 'invalid') {
-        setFormError('Enter a positive target price.')
+        setFormError(twoWays(target) ?? 'Enter a positive target price.')
         return
       }
       threshold = value
@@ -508,7 +509,10 @@ export function AlertSection({
               <Field
                 label={`Target price (${currency})`}
                 value={target}
-                onChangeText={setTarget}
+                onChangeText={(text) => {
+                  setTarget(text)
+                  setFormError('')
+                }}
                 keyboardType="decimal-pad"
                 placeholder={
                   livePrice
@@ -526,7 +530,10 @@ export function AlertSection({
                         <Pressable
                           key={label}
                           accessibilityRole="button"
-                          onPress={() => setTarget(formatPreset(livePrice, factor, fx))}
+                          onPress={() => {
+                            setTarget(formatPreset(livePrice, factor, fx))
+                            setFormError('')
+                          }}
                           style={{
                             paddingHorizontal: 10,
                             paddingVertical: 6,

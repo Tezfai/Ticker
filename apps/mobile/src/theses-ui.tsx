@@ -14,7 +14,6 @@ import { apiOrigin } from './api'
 import { formatChartValue, formatShortDate } from './chart'
 import { type Disclosure, disclosureLabels, disclosureOptions } from './community'
 import { changeText, when } from './crypto'
-import { trackUsage } from './metrics-ui'
 import { ChangeBadge } from './price-chart'
 import { sessionStore } from './sessionStore'
 import {
@@ -43,7 +42,9 @@ import {
   unrealizedReturnPct,
   validateThesisInput,
 } from './theses'
+import { twoWays } from './typed'
 import { Button, Field, Link, Notice, s, useColors } from './ui'
+import { trackUsage } from './usage'
 
 const store = sessionStore(SecureStore)
 
@@ -277,7 +278,7 @@ function ThesisCard({
     setFormError('')
     const parsedTarget = parseTargetPrice(target)
     if (parsedTarget === 'invalid') {
-      setFormError('Target price must be a positive number.')
+      setFormError(twoWays(target) ?? 'Target price must be a positive number.')
       return
     }
     const issue = validateThesisInput({
@@ -546,7 +547,10 @@ function ThesisCard({
           <Field
             label={`Target price in ${thesis.currency} (optional)`}
             value={target}
-            onChangeText={setTarget}
+            onChangeText={(text) => {
+              setTarget(text)
+              setFormError('')
+            }}
             keyboardType="decimal-pad"
           />
           <Field
@@ -641,7 +645,7 @@ export function ThesisSection({
     }
     const parsedTarget = parseTargetPrice(target)
     if (parsedTarget === 'invalid') {
-      setFormError('Target price must be a positive number.')
+      setFormError(twoWays(target) ?? 'Target price must be a positive number.')
       return
     }
     const issue = validateThesisInput({
@@ -773,7 +777,10 @@ export function ThesisSection({
           <Field
             label={`Target price in ${currency} (optional)`}
             value={target}
-            onChangeText={setTarget}
+            onChangeText={(text) => {
+              setTarget(text)
+              setFormError('')
+            }}
             keyboardType="decimal-pad"
             placeholder="Leave blank for directional threshold (±0.8%)"
           />

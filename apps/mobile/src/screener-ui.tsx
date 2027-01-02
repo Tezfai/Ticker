@@ -11,7 +11,6 @@ import { formatShortDate } from './chart'
 import { type Asset, changeText, priceText, type Quote } from './crypto'
 import { usePreview } from './crypto-ui'
 import { type Market, marketStale } from './market'
-import { trackUsage } from './metrics-ui'
 import { ChangeBadge } from './price-chart'
 import {
   buildCoinCandidates,
@@ -33,6 +32,7 @@ import {
   screenStocks,
 } from './screener'
 import { Button, Link, Notice, s, useColors } from './ui'
+import { trackUsage } from './usage'
 import { formatCompactUsd, formatMultiple, formatPercent } from './valuation'
 
 const sortOptions: { key: StockSortKey; label: string }[] = [

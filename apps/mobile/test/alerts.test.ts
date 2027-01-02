@@ -41,6 +41,8 @@ test('parseThreshold cleans currency formatting and rejects non-positive inputs'
   assert.equal(parseThreshold('0'), 'invalid')
   assert.equal(parseThreshold('-10'), 'invalid')
   assert.equal(parseThreshold('abc'), 'invalid')
+  assert.equal(parseThreshold('3,50'), 3.5)
+  assert.equal(parseThreshold('1,500'), 'invalid')
 })
 
 test('validateAlertDraft rejects unknown assets, non-USD SEC alerts, duplicates, and cap overflow', () => {

@@ -1,6 +1,7 @@
 import { type Disclosure, disclosureOptions } from './community'
 import { assets } from './crypto'
 import { catalog, type Market } from './market'
+import { typedNumber } from './typed'
 
 export type ThesisAssetKind = 'coin' | Market
 export type ThesisDirection = 'bullish' | 'bearish' | 'neutral'
@@ -106,7 +107,7 @@ export function validThesisAsset(kind: ThesisAssetKind, id: string): boolean {
 }
 
 export function parseTargetPrice(raw: string): number | null | 'invalid' {
-  const trimmed = raw.trim()
+  const trimmed = typedNumber(raw)
   if (!trimmed) return null
   if (!/^\d+(?:\.\d{1,6})?$/.test(trimmed)) return 'invalid'
   const num = Number(trimmed)

@@ -23,8 +23,8 @@ import {
 } from './analyst'
 import { apiOrigin } from './api'
 import { type Asset, assets } from './crypto'
-import { trackUsage } from './metrics-ui'
 import { Button, Field, Heading, Link, Notice, Screen, s, useColors } from './ui'
+import { trackUsage } from './usage'
 
 function verdictTone(verdict: FactCheckVerdict, c: ReturnType<typeof useColors>) {
   if (verdict === 'supported') return c.gain

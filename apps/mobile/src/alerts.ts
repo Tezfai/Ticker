@@ -2,6 +2,7 @@ import { formatChartValue } from './chart'
 import { type Asset, assets, type Quote, stalePrice } from './crypto'
 import { type Filing, importanceLabel } from './feed'
 import { catalog, type Market, type MarketPrice, marketStale, sources } from './market'
+import { typedNumber } from './typed'
 
 export const maxAlertRules = 40
 export const maxAlertDeliveries = 60
@@ -83,7 +84,7 @@ export function isKnownAlertAsset(assetKind: AlertAssetKind, assetId: string): b
 }
 
 export function parseThreshold(raw: string): number | null | 'invalid' {
-  const cleaned = raw.trim().replaceAll(/[$,\s]/g, '')
+  const cleaned = typedNumber(raw)
   if (!cleaned) return null
   const value = Number(cleaned)
   if (!Number.isFinite(value) || value <= 0 || value > maxThreshold) return 'invalid'

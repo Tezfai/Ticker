@@ -25,8 +25,8 @@ import {
   removeComment,
   updateReaction,
 } from './community'
-import { trackUsage } from './metrics-ui'
 import { Button, Field, Link, Notice, s, useColors } from './ui'
+import { trackUsage } from './usage'
 
 const buttons = [
   ['up', 'Upvote', 'ups', ArrowUp],
