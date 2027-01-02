@@ -31,7 +31,7 @@ import {
 } from './alerts'
 import { type Asset, changeText, type Quote, stalePrice, when } from './crypto'
 import { type Market, type MarketPrice, marketStale } from './market'
-import { sessionStore } from './sessionStore'
+import { recordKey, sessionStore } from './sessionStore'
 import { twoWays } from './typed'
 import { Button, Field, Heading, Link, Notice, Screen, s, useColors } from './ui'
 
@@ -39,7 +39,7 @@ const store = sessionStore(SecureStore)
 const emptyStore: AlertStore = { rules: [], deliveries: [] }
 
 export function useAlerts(userId: string) {
-  const key = `ticker.alerts.${userId}`
+  const key = recordKey('alerts', userId)
   const [data, setData] = useState<AlertStore>(emptyStore)
   const [loaded, setLoaded] = useState(false)
   const [busy, setBusy] = useState(false)

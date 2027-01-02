@@ -8,6 +8,7 @@ import ShieldCheck from 'lucide-react-native/icons/shield-check'
 import UserRound from 'lucide-react-native/icons/user-round'
 import { useEffect, useState } from 'react'
 import { ActivityIndicator, Image, Pressable, Text, View } from 'react-native'
+import { BackupPage } from './backup-ui'
 import { client, logOut } from './client'
 import type { BlockedMember } from './community'
 import { type Asset, assets, coinSearch, ids } from './crypto'
@@ -445,6 +446,7 @@ export function Account({ user }: { user: Member }) {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [home, setHome] = useState(true)
+  const [backup, openBackup] = useState(false)
   useEffect(() => {
     setActiveUsageUser(user.id)
     return () => setActiveUsageUser(null)
@@ -519,6 +521,7 @@ export function Account({ user }: { user: Member }) {
         }}
       />
     )
+  if (backup) return <BackupPage userId={user.id} back={() => openBackup(false)} />
   return (
     <Screen back={() => setHome(true)}>
       <View style={{ alignItems: 'center', gap: 10, paddingVertical: 12 }}>
@@ -560,6 +563,11 @@ export function Account({ user }: { user: Member }) {
               .join(' · ') || 'Choose coins'
           }
           onPress={() => edit(3)}
+        />
+        <Details
+          label="Backup"
+          summary="Save what is kept only on this phone, or load it on a new one"
+          onPress={() => openBackup(true)}
         />
         <View style={[s.row, { paddingVertical: 20, borderTopWidth: 1, borderColor: c.line }]}>
           <ShieldCheck color={c.accent} size={21} />

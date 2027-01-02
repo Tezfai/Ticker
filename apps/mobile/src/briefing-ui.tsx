@@ -23,13 +23,13 @@ import { type Asset, assets, when } from './crypto'
 import { Discussion } from './discussion'
 import type { useFilings } from './home-ui'
 import type { parseNews, Story } from './news'
-import { sessionStore } from './sessionStore'
+import { recordKey, sessionStore } from './sessionStore'
 import { Button, Link, Notice, Screen, s, useColors } from './ui'
 
 const store = sessionStore(SecureStore)
 
 export function useReadingList(userId: string) {
-  const key = `ticker.reading.${userId}`
+  const key = recordKey('reading', userId)
   const [entries, set] = useState<Entry[]>()
   const [busy, pending] = useState(false)
   const [error, warn] = useState('')

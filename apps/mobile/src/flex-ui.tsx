@@ -75,7 +75,7 @@ import {
   StyledText,
   Table,
 } from './quant-parts'
-import { sessionStore } from './sessionStore'
+import { recordKey, sessionStore } from './sessionStore'
 import { Button, Checkmark, Field, Heading, Link, Notice, Screen, s, useColors } from './ui'
 
 export type FlexPage =
@@ -94,7 +94,7 @@ const store = sessionStore(SecureStore)
 /** The strategy being edited, the test being run, and the tests kept on this phone. */
 export function useFlex(userId: string, attempt: number, page?: FlexPage) {
   const enabled = !!page
-  const key = `ticker.flex.${userId}`
+  const key = recordKey('flex', userId)
   const info = usePreview('quant/flex', parseInfo, attempt, enabled)
   const agents = useAgents(attempt, page?.kind === 'flex-agents' || page?.kind === 'flex-idea')
   const follow = useFollow(

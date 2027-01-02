@@ -16,7 +16,7 @@ import {
   loadApiMetrics,
   type UsageCounters,
 } from './metrics'
-import { sessionStore } from './sessionStore'
+import { recordKey, sessionStore } from './sessionStore'
 import { useTheses } from './theses-ui'
 import { Link, s, useColors } from './ui'
 
@@ -103,7 +103,7 @@ export function ResearchMetricsCard({
   useEffect(() => {
     let active = true
     store
-      .getItem(`ticker.usage.${userId}`)
+      .getItem(recordKey('usage', userId))
       .then((raw) => {
         if (active) setUsage(decodeUsageCounters(raw))
       })
@@ -227,9 +227,9 @@ export function ResearchMetricsCard({
       {/* Live API Performance & Grounding Telemetry */}
       <View style={{ gap: 10 }}>
         <View style={[s.row, { justifyContent: 'space-between' }]}>
-          <View style={[s.row, { gap: 7 }]}>
+          <View style={[s.row, { gap: 7, flex: 1 }]}>
             <Activity size={17} color={c.accent} />
-            <Text style={[s.label, { color: c.ink, fontSize: 15 }]}>
+            <Text style={[s.label, { color: c.ink, fontSize: 15, flex: 1 }]}>
               Live performance & AI safety
             </Text>
           </View>

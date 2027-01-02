@@ -15,7 +15,7 @@ import { formatChartValue, formatShortDate } from './chart'
 import { type Disclosure, disclosureLabels, disclosureOptions } from './community'
 import { changeText, when } from './crypto'
 import { ChangeBadge } from './price-chart'
-import { sessionStore } from './sessionStore'
+import { recordKey, sessionStore } from './sessionStore'
 import {
   appendRevision,
   canResolve,
@@ -49,7 +49,7 @@ import { trackUsage } from './usage'
 const store = sessionStore(SecureStore)
 
 export function useTheses(userId: string) {
-  const key = `ticker.theses.${userId}`
+  const key = recordKey('theses', userId)
   const [items, setItems] = useState<Thesis[]>([])
   const [loaded, setLoaded] = useState(false)
   const [busy, setBusy] = useState(false)

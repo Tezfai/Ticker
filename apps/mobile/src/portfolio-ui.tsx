@@ -9,6 +9,7 @@ import Wallet from 'lucide-react-native/icons/wallet'
 import { type ReactNode, useEffect, useMemo, useState } from 'react'
 import { ActivityIndicator, Alert, Pressable, Text, View } from 'react-native'
 import Svg, { Circle } from 'react-native-svg'
+import { bookStore } from './book'
 import { formatShortDate } from './chart'
 import { changeColor } from './colors'
 import { type Asset, changeText, priceText, type Quote, when } from './crypto'
@@ -16,9 +17,6 @@ import { Attribution, usePreview } from './crypto-ui'
 import {
   currencyOf,
   dayMove,
-  decodeBook,
-  decodeHoldings,
-  encodeBook,
   formatCents,
   freshPrices,
   gainsOf,
@@ -39,17 +37,9 @@ import {
 } from './holdings'
 import { marketStale, parseList } from './market'
 import { Card, Choice } from './quant-parts'
-import { sessionStore } from './sessionStore'
+import { recordKey } from './sessionStore'
 import { twoWays, typedNumber } from './typed'
 import { Button, Field, Link, Notice, s, useAndroidBack, useColors } from './ui'
-
-const store = sessionStore(SecureStore)
-/** Reads the older record of quantities alone until the first save in the new form. */
-async function readBook(key: string) {
-  const value = await store.getItem(`${key}.book`)
-  if (value !== null) return decodeBook(value)
-  return { holdings: decodeHoldings(await SecureStore.getItemAsync(key)), paid: {} }
-}
 
 /**
  * Holdings from this device, valued with the public price lists. It always asks for a whole list,
@@ -64,7 +54,7 @@ export function usePortfolio(
   /** Read the holdings without asking for prices, for screens that only need to know what is held. */
   peek = false,
 ) {
-  const key = `ticker.holdings.${userId}`
+  const key = recordKey('holdings', userId)
   const [saved, set] = useState<{
     holdings: Holdings
     paid: Paid
@@ -79,7 +69,9 @@ export function usePortfolio(
     let active = true
     warn('')
     Promise.all([
-      readBook(key),
+      bookStore(SecureStore, userId)
+        .read()
+        .then((read) => read()),
       SecureStore.getItemAsync(`${key}.mask`),
       SecureStore.getItemAsync(`${key}.currency`),
     ])
@@ -97,7 +89,7 @@ export function usePortfolio(
     return () => {
       active = false
     }
-  }, [key, waiting])
+  }, [key, userId, waiting])
   const holdings = saved?.holdings
   const show = saved?.show ?? 'USD'
   const held = useMemo(() => Object.keys(holdings ?? {}), [holdings])
@@ -154,14 +146,7 @@ export function usePortfolio(
     loading: us.loading || ca.loading || fx.loading,
     note: us.note || ca.note || fx.note,
     save: (holdings: Holdings, paid: Paid) =>
-      keep(
-        async () => {
-          await store.setItem(`${key}.book`, encodeBook(holdings, paid))
-          // The older record would keep holdings that are removed later.
-          await SecureStore.deleteItemAsync(key).catch(() => undefined)
-        },
-        { holdings, paid },
-      ),
+      keep(() => bookStore(SecureStore, userId).write(holdings, paid), { holdings, paid }),
     toggleMask: () => {
       const masked = !saved?.masked
       return keep(() => SecureStore.setItemAsync(`${key}.mask`, masked ? 'hidden' : 'visible'), {
@@ -402,7 +387,8 @@ export function Portfolio({
           </Text>
           <Text style={[s.body, { color: c.muted }]}>
             Enter the coins and stocks you own to see their total value, how much rests on each one,
-            and what a fall would do. Holdings stay on this device.
+            and what a fall would do. Holdings stay on this device. To bring them from another
+            phone, open Backup in your profile.
           </Text>
           <Button label="Add a holding" onPress={() => choose('add')} />
         </View>
@@ -613,7 +599,7 @@ export function Portfolio({
         })}
       </View>
       <Text style={[s.small, { color: c.muted }]}>
-        Holdings stay on this device.{' '}
+        Holdings stay on this device. To keep a copy, open Backup in your profile.{' '}
         {masked ? 'Editing reveals the quantity and what you paid. ' : ''}
         {gains.total
           ? 'Gain or loss is today’s value minus what you paid. It leaves out dividends, taxes and anything you sold. '

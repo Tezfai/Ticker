@@ -1,10 +1,16 @@
 // The native keychain may reject values over 2 KB. Write the inactive
 // slot first, then swap the pointer so an interrupted write remains readable.
-type Vault = {
+export type Vault = {
   getItemAsync: (key: string) => Promise<string | null>
   setItemAsync: (key: string, value: string) => Promise<void>
   deleteItemAsync: (key: string) => Promise<void>
 }
+/** Where a feature keeps its record for one account. Backups read the same places. */
+export const recordKey = (
+  name: 'alerts' | 'flex' | 'holdings' | 'reading' | 'theses' | 'usage',
+  userId: string,
+) => `ticker.${name}.${userId}`
+
 export function sessionStore(vault: Vault) {
   const size = 1800
   async function clear(slot: string) {

@@ -552,6 +552,8 @@ export type FlexStore = {
   seen: string[]
   tests: Tested[]
 }
+/** Finished tests kept in the list. */
+export const testLimit = 20
 export const emptyFlex: FlexStore = { ideas: 0, seen: [], tests: [] }
 
 /** A short name for a strategy's settings. Reading it first puts the fields in a fixed order. */
@@ -600,7 +602,7 @@ export function remember(store: FlexStore, { name, idea }: Draft, r: Appraisal, 
   return {
     ideas: ideasWith(store, idea),
     seen: [key, ...store.seen.filter((k) => k !== key)].slice(0, 300),
-    tests: [test, ...store.tests.filter((t) => keyOf(t.idea) !== key)].slice(0, 20),
+    tests: [test, ...store.tests.filter((t) => keyOf(t.idea) !== key)].slice(0, testLimit),
   }
 }
 export const forget = (store: FlexStore, key: string): FlexStore => ({

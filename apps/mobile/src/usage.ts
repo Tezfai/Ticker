@@ -1,6 +1,6 @@
 import * as SecureStore from 'expo-secure-store'
 import { bumpUsageCounter, decodeUsageCounters, type UsageKey } from './metrics'
-import { sessionStore } from './sessionStore'
+import { recordKey, sessionStore } from './sessionStore'
 
 const store = sessionStore(SecureStore)
 let activeUsageUserId: string | null = null
@@ -13,7 +13,7 @@ export function setActiveUsageUser(userId: string | null) {
 export function trackUsage(key: UsageKey) {
   const uid = activeUsageUserId
   if (!uid) return
-  const storageKey = `ticker.usage.${uid}`
+  const storageKey = recordKey('usage', uid)
   writeQueue = writeQueue
     .then(async () => {
       const current = decodeUsageCounters(await store.getItem(storageKey))
