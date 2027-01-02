@@ -31,9 +31,9 @@ import {
 } from './alerts'
 import { type Asset, changeText, type Quote, stalePrice, when } from './crypto'
 import { type Market, type MarketPrice, marketStale } from './market'
-import { recordKey, sessionStore } from './sessionStore'
+import { RecordError, readRecord, recordKey, sessionStore } from './sessionStore'
 import { twoWays } from './typed'
-import { Button, Field, Heading, Link, Notice, Screen, s, useColors } from './ui'
+import { Button, Field, Heading, Link, Notice, RecordNotice, Screen, s, useColors } from './ui'
 
 const store = sessionStore(SecureStore)
 const emptyStore: AlertStore = { rules: [], deliveries: [] }
@@ -45,45 +45,54 @@ export function useAlerts(userId: string) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const dataRef = useRef<AlertStore>(emptyStore)
+  /** False until the list was read, so that a failed read never leads to an overwrite. */
   const loadedRef = useRef(false)
+  const [damaged, setDamaged] = useState(false)
+  const read = useCallback(() => readRecord(store, key, 'alerts', decodeAlertStore), [key])
   const queueRef = useRef<Promise<unknown>>(Promise.resolve())
 
   useEffect(() => {
     let active = true
     loadedRef.current = false
     setLoaded(false)
-    store
-      .getItem(key)
-      .then((value) => {
-        if (!active) return
-        const decoded = decodeAlertStore(value)
-        dataRef.current = decoded
-        loadedRef.current = true
-        setData(decoded)
-        setLoaded(true)
-      })
-      .catch(() => {
-        if (!active) return
-        dataRef.current = emptyStore
-        loadedRef.current = true
-        setData(emptyStore)
-        setError('Couldn’t load alerts on this device.')
-        setLoaded(true)
+    read()
+      .then(
+        (value) => {
+          if (!active) return
+          dataRef.current = value
+          loadedRef.current = true
+          setData(value)
+        },
+        (e) => {
+          if (!active) return
+          setDamaged(e instanceof RecordError && e.damaged)
+          setError(e.message)
+        },
+      )
+      .finally(() => {
+        if (active) setLoaded(true)
       })
     return () => {
       active = false
     }
-  }, [key])
+  }, [read])
 
   const enqueue = useCallback(
     (mutator: (current: AlertStore) => AlertStore | null, trackBusy = true): Promise<boolean> => {
       const task = queueRef.current.then(async () => {
-        if (!loadedRef.current) return false
+        // Price checks wait for the list. Only a change by the reader tries to read it again.
+        if (!loadedRef.current && !trackBusy) return false
         if (trackBusy) {
           setBusy(true)
           setError('')
         }
         try {
+          if (!loadedRef.current) {
+            const value = await read()
+            dataRef.current = value
+            loadedRef.current = true
+            setData(value)
+          }
           const next = mutator(dataRef.current)
           if (!next) return false
           await store.setItem(key, JSON.stringify(next))
@@ -91,6 +100,7 @@ export function useAlerts(userId: string) {
           setData(next)
           return true
         } catch (e) {
+          if (e instanceof RecordError) setDamaged(e.damaged)
           if (trackBusy) {
             setError(e instanceof Error ? e.message : 'Couldn’t save alert changes.')
           }
@@ -102,7 +112,7 @@ export function useAlerts(userId: string) {
       queueRef.current = task.catch(() => {})
       return task
     },
-    [key],
+    [key, read],
   )
 
   const addRule = useCallback(
@@ -190,6 +200,18 @@ export function useAlerts(userId: string) {
   )
 
   const clearError = useCallback(() => setError(''), [])
+  /** Only for a damaged list, after the reader confirmed it. */
+  const reset = async () => {
+    if (!damaged) return
+    try {
+      await store.removeItem(key)
+      loadedRef.current = true
+      setDamaged(false)
+      setError('')
+    } catch {
+      setError('Couldn’t delete the damaged alerts. Try again.')
+    }
+  }
 
   return {
     rules: data.rules,
@@ -199,6 +221,8 @@ export function useAlerts(userId: string) {
     busy,
     error,
     clearError,
+    damaged,
+    reset,
     addRule,
     toggleRule,
     rearmRule,
@@ -456,7 +480,7 @@ export function AlertSection({
         </Pressable>
       </View>
 
-      {alerts.error ? <Notice message={alerts.error} /> : null}
+      <RecordNotice what="alerts" {...alerts} />
 
       {creating ? (
         <View
@@ -784,7 +808,7 @@ export function AlertCenter({
         })}
       </View>
 
-      {alerts.error ? <Notice message={alerts.error} /> : null}
+      <RecordNotice what="alerts" {...alerts} />
 
       {view === 'inbox' ? (
         <View style={{ gap: 10 }}>

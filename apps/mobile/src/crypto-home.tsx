@@ -14,7 +14,7 @@ import { AlertBellButton, AlertCenter, AlertSection, useAlerts } from './alerts-
 import { AnalystHub, AnalystPanel } from './analyst-ui'
 import { type Channel, type Entry, isStory, mentions, needsFilings } from './briefing'
 import { Briefing, StoryDetail, useReadingList } from './briefing-ui'
-import { CalendarPage, ComingUp, useCalendar } from './calendar-ui'
+import { CalendarPage, ComingUp, useCalendar, useOwnDates } from './calendar-ui'
 import { Compare } from './compare-ui'
 import {
   type Asset,
@@ -220,6 +220,12 @@ export function Home({ userId, username, pins, followed, onProfile, manage, onPi
     attempt,
     page ? page.kind === 'calendar' : tab === 'Home' || tab === 'Portfolio',
   )
+  const own = useOwnDates(
+    theses.items,
+    now,
+    attempt,
+    page ? page.kind === 'calendar' : tab === 'Home',
+  )
   const heldStocks = useMemo(
     () => portfolio.held.filter((id) => ['USD', 'CAD'].includes(kindOf(id) ?? '')),
     [portfolio.held],
@@ -281,11 +287,18 @@ export function Home({ userId, username, pins, followed, onProfile, manage, onPi
     return (
       <CalendarPage
         calendar={calendar}
+        own={own}
         mine={myStocks}
         now={now}
         back={back}
         refresh={refresh}
         openStock={(symbol) => openMarket(symbol.endsWith('.TRT') ? 'CAD' : 'USD', symbol)}
+        openOwn={(target) => {
+          if (target.kind === 'run') push({ kind: 'flex-follow', id: target.id })
+          else if (target.kind === 'paper') push({ kind: 'paper' })
+          else if (target.asset === 'coin') openCoin(target.id as Asset)
+          else openMarket(target.asset, target.id)
+        }}
       />
     )
   if (page?.kind === 'analyst') return <AnalystHub pins={pinned} followed={followed} back={back} />
@@ -586,9 +599,10 @@ export function Home({ userId, username, pins, followed, onProfile, manage, onPi
         />
         <ComingUp
           calendar={calendar}
+          own={own}
           mine={myStocks}
           now={now}
-          count={2}
+          count={3}
           open={() => push({ kind: 'calendar' })}
         />
         <Briefing

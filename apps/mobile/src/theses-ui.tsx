@@ -15,7 +15,7 @@ import { formatChartValue, formatShortDate } from './chart'
 import { type Disclosure, disclosureLabels, disclosureOptions } from './community'
 import { changeText, when } from './crypto'
 import { ChangeBadge } from './price-chart'
-import { recordKey, sessionStore } from './sessionStore'
+import { RecordError, readRecord, recordKey, sessionStore } from './sessionStore'
 import {
   appendRevision,
   canResolve,
@@ -43,7 +43,7 @@ import {
   validateThesisInput,
 } from './theses'
 import { twoWays } from './typed'
-import { Button, Field, Link, Notice, s, useColors } from './ui'
+import { Button, Field, Link, Notice, RecordNotice, s, useColors } from './ui'
 import { trackUsage } from './usage'
 
 const store = sessionStore(SecureStore)
@@ -54,23 +54,31 @@ export function useTheses(userId: string) {
   const [loaded, setLoaded] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [damaged, setDamaged] = useState(false)
   const lock = useRef(false)
+  /** False until the list was read, so that a failed read never leads to an overwrite. */
+  const readable = useRef(false)
+  const read = () => readRecord(store, key, 'theses', decodeTheses)
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: read depends on key alone
   useEffect(() => {
     let active = true
-    store
-      .getItem(key)
-      .then((value) => {
-        if (active) {
-          setItems(decodeTheses(value))
-          setLoaded(true)
-        }
-      })
-      .catch(() => {
-        if (active) {
-          setError('Couldn’t load saved theses on this device.')
-          setLoaded(true)
-        }
+    readable.current = false
+    read()
+      .then(
+        (value) => {
+          if (!active) return
+          readable.current = true
+          setItems(value)
+        },
+        (e) => {
+          if (!active) return
+          setDamaged(e instanceof RecordError && e.damaged)
+          setError(e.message)
+        },
+      )
+      .finally(() => {
+        if (active) setLoaded(true)
       })
     return () => {
       active = false
@@ -79,6 +87,7 @@ export function useTheses(userId: string) {
 
   async function persist(next: Thesis[]) {
     await store.setItem(key, JSON.stringify(next))
+    readable.current = true
     setItems(next)
   }
 
@@ -88,10 +97,11 @@ export function useTheses(userId: string) {
     setBusy(true)
     setError('')
     try {
-      const next = mutator(items)
+      const next = mutator(readable.current ? items : await read())
       await persist(next)
       return true
     } catch (e) {
+      if (e instanceof RecordError) setDamaged(e.damaged)
       setError(e instanceof Error ? e.message : 'Couldn’t save thesis. Try again.')
       return false
     } finally {
@@ -105,6 +115,19 @@ export function useTheses(userId: string) {
     loaded,
     busy,
     error,
+    damaged,
+    /** Only for a damaged list, after the reader confirmed it. */
+    reset: async () => {
+      if (lock.current || !damaged) return
+      try {
+        await store.removeItem(key)
+        readable.current = true
+        setDamaged(false)
+        setError('')
+      } catch {
+        setError('Couldn’t delete the damaged theses. Try again.')
+      }
+    },
     clearError: () => setError(''),
     add: (draft: ThesisDraft) =>
       run((current) => {
@@ -705,7 +728,7 @@ export function ThesisSection({
         </Pressable>
       </View>
 
-      {theses.error ? <Notice message={theses.error} /> : null}
+      <RecordNotice what="theses" {...theses} />
 
       {creating ? (
         <View
@@ -837,6 +860,7 @@ export function AccountabilityCard({ userId }: { userId: string }) {
   const stats = thesisStats(theses.items)
 
   if (!theses.loaded) return null
+  if (theses.error && !theses.items.length) return <RecordNotice what="theses" {...theses} />
 
   return (
     <View

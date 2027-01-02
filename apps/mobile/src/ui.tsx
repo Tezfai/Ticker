@@ -18,6 +18,7 @@ import {
 } from 'react'
 import {
   ActivityIndicator,
+  Alert,
   BackHandler,
   KeyboardAvoidingView,
   Platform,
@@ -339,6 +340,42 @@ export function Notice({ message, positive = false }: { message: string; positiv
     </Text>
   )
 }
+
+/** A problem with a list kept on this phone. A damaged one can be deleted, but only on purpose. */
+export function RecordNotice({
+  what,
+  error,
+  damaged,
+  reset,
+}: {
+  what: string
+  error: string
+  damaged: boolean
+  reset: () => Promise<void>
+}) {
+  if (!error && !damaged) return null
+  return (
+    <View style={{ gap: 4 }}>
+      {error ? <Notice message={error} /> : null}
+      {damaged ? (
+        <Link
+          label={`Delete the damaged ${what}`}
+          onPress={() =>
+            Alert.alert(
+              `Delete the damaged ${what}?`,
+              `All ${what} saved on this phone will be removed. This can’t be undone. If you have a backup, load it instead.`,
+              [
+                { text: 'Cancel', style: 'cancel' },
+                { text: 'Delete', style: 'destructive', onPress: () => void reset() },
+              ],
+            )
+          }
+        />
+      ) : null}
+    </View>
+  )
+}
+
 export function Field({
   label,
   icon,

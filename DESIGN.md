@@ -30,6 +30,8 @@ A backup says in numbers what the file and the phone hold before anything is loa
 
 The line of a reader's total stays gray, because a rise can come from money they added. Always show prices and own changes as separate amounts, and never as one percentage. Touching the line shows only days that were recorded.
 
+A thesis that is due stays in view until its outcome is recorded. On Home, several due theses share one line. When a saved list can't be read, say so and keep it. Never show it as empty.
+
 Markets uses the same tabs, search field, compact rows and signed changes as Coins. Each new visit opens the full USD list. Place the market code and sliders icon together beside the result count. In that menu, switch USD, CAD or FX, edit the selected market’s pins or filter to pinned rows. Place saved pins first and mark them with a star. Pin order follows selection order. Returning from a detail view restores the current market and search.
 
 Show a line chart in every market row with at least two valid points. Use the same stroke, spacing and signed change layout as Coins. US session charts start with the previous close, open and latest reported price when available. CAD uses up to 100 daily closes and FX up to 90 daily averages. Label the period and oldest quote above the list. Horizontal spacing represents sample order. At standard text sizes keep charts visible down to 320 pixels. Below that width or above 1.15× text scale, prioritize readable prices. Apply the same neutral graphic band as Coins to each row’s change. At seven days mark a market observation stale and hide its change and graphic.

@@ -1,5 +1,7 @@
+import type { Followed } from './agents'
 import { formatShortDate } from './chart'
 import { kindOf, labelOf } from './holdings'
+import { directionLabels, horizonDays, type Thesis } from './theses'
 
 export type CompanyDate = { symbol: string; from: string; to: string; sources: string[] }
 export type Release = {
@@ -65,6 +67,12 @@ export function awayText(from: string, to: string, today: string) {
   return days === 0 ? 'Today' : days === 1 ? 'Tomorrow' : `In ${days} days`
 }
 
+/** What an own date opens. */
+export type Target =
+  | { kind: 'thesis'; asset: Thesis['assetKind']; id: string }
+  | { kind: 'run'; id: string }
+  | { kind: 'paper' }
+
 export type View = 'mine' | 'companies' | 'economy'
 export type Item = {
   key: string
@@ -76,19 +84,78 @@ export type Item = {
   note: string
 } & (
   | { symbol: string }
+  /** `due` means that the day has come and the outcome is still to be recorded. */
+  | { target: Target; due: boolean }
   /** `why` explains each kind of event once, the first time it comes up. */
   | { url: string; source: string; why?: string }
 )
 
 /**
- * What is still to come, soonest first. `mine` holds the reader's own stocks with the economic
- * dates, which concern everyone.
+ * The days on which the reader's own theses and Quant Lab runs end. A thesis stays until its outcome
+ * is recorded, because a forgotten one is usually a wrong one. Hidden theses are left out, since
+ * their pages don't show them.
  */
-export function agenda(calendar: Calendar, view: View, mine: string[], today: string): Item[] {
-  const own = new Set(mine)
+export function ownDates(
+  theses: Thesis[],
+  runs: Pick<Followed, 'id' | 'name' | 'to' | 'status'>[],
+  /** When the paper bot's run ends, in seconds. */
+  paperEnds: number | null,
+  now: number,
+): Item[] {
+  const today = localDay(now)
+  const waiting = theses
+    .filter((t) => !t.resolution && !t.hidden)
+    .map((t) => {
+      const ends = Date.parse(t.resolveAt)
+      const day = localDay(ends)
+      const due = ends <= now
+      const days = horizonDays[t.horizon]
+      const name = t.assetKind === 'FX' ? t.symbol : labelOf(t.assetId).name
+      return {
+        key: `thesis-${t.id}`,
+        date: due ? today : day,
+        from: day,
+        to: day,
+        title: `Your ${name} thesis ${due ? 'is due' : 'ends'}`,
+        note: due
+          ? `Was due ${formatShortDate(day)}. Open it to record how it turned out.`
+          : `${directionLabels[t.direction]} over ${days === 365 ? '1 year' : `${days} days`}`,
+        target: { kind: 'thesis' as const, asset: t.assetKind, id: t.assetId },
+        due,
+      }
+    })
+  const run = (key: string, seconds: number, title: string, note: string, target: Target) => {
+    const day = localDay(seconds * 1000)
+    return { key, date: day, from: day, to: day, title, note, target, due: false }
+  }
+  const ending = runs
+    .filter((x) => x.status === 'waiting' || x.status === 'running')
+    .map((x) =>
+      run(`run-${x.id}`, x.to, `${x.name} ends`, 'Strategy on live prices', {
+        kind: 'run',
+        id: x.id,
+      }),
+    )
+  if (paperEnds !== null)
+    ending.push(run('paper', paperEnds, 'Paper bot run ends', 'Quant Lab', { kind: 'paper' }))
+  return [...waiting, ...ending.filter((x) => x.date >= today)]
+}
+
+/**
+ * What is still to come, soonest first. `mine` holds the reader's own stocks with the economic
+ * dates, which concern everyone. `own` holds their theses and runs.
+ */
+export function agenda(
+  calendar: Calendar,
+  view: View,
+  mine: string[],
+  today: string,
+  own: Item[] = [],
+): Item[] {
+  const held = new Set(mine)
   const results = calendar.companies
     .filter(
-      (x) => x.to >= today && (view === 'companies' || (view === 'mine' && own.has(x.symbol))),
+      (x) => x.to >= today && (view === 'companies' || (view === 'mine' && held.has(x.symbol))),
     )
     .map(({ symbol, from, to, sources }) => {
       const ticker = labelOf(symbol).symbol
@@ -123,7 +190,7 @@ export function agenda(calendar: Calendar, view: View, mine: string[], today: st
         why,
       }
     })
-  return [...results, ...official].sort(
+  return [...(view === 'mine' ? own : []), ...results, ...official].sort(
     (a, b) =>
       a.date.localeCompare(b.date) || a.to.localeCompare(b.to) || a.key.localeCompare(b.key),
   )

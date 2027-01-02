@@ -4,18 +4,23 @@ import ChevronRight from 'lucide-react-native/icons/chevron-right'
 import ExternalLink from 'lucide-react-native/icons/external-link'
 import { useEffect, useMemo, useState } from 'react'
 import { ActivityIndicator, Pressable, Text, View } from 'react-native'
+import { parseFollow } from './agents'
 import {
   agenda,
   awayText,
   byMonth,
   type Item,
   localDay,
+  ownDates,
   parseCalendar,
   rangeText,
+  type Target,
   type View as Which,
 } from './calendar'
 import { usePreview } from './crypto-ui'
+import { parsePaper, runOf } from './quant'
 import { Card, Choice, Section, StyledText } from './quant-parts'
+import type { Thesis } from './theses'
 import { Heading, Link, Notice, Screen, s, useColors } from './ui'
 
 const views = [
@@ -37,6 +42,25 @@ export function useCalendar(attempt: number, enabled = true) {
   return result
 }
 export type CalendarHandle = ReturnType<typeof useCalendar>
+
+/** The reader's own deadlines. Theses come from this phone and runs from the reader's own computer. */
+export function useOwnDates(theses: Thesis[], now: number, attempt: number, enabled: boolean) {
+  const follow = usePreview('quant/follow', parseFollow, attempt, enabled)
+  const bot = usePreview('quant/bot', parsePaper, attempt, enabled)
+  const run = runOf(bot.data)
+  const ends = run && run.status !== 'finished' ? run.expiresAt : null
+  const items = useMemo(
+    () => ownDates(theses, follow.data?.runs ?? [], ends, now),
+    [theses, follow.data, ends, now],
+  )
+  const missed = [follow, bot].some((x) => x.note.startsWith('Couldn’t'))
+  return { items, missed }
+}
+export type OwnDates = ReturnType<typeof useOwnDates>
+
+const nothing = { companies: [], releases: [], warming: false }
+const away = (x: Item, today: string) =>
+  'due' in x && x.due ? 'Ready to check' : awayText(x.from, x.to, today)
 
 const weekday = new Intl.DateTimeFormat('en-US', { weekday: 'short', timeZone: 'UTC' })
 
@@ -62,21 +86,30 @@ function Event({
   item,
   today,
   openStock,
+  openOwn,
 }: {
   item: Item
   today: string
   openStock: (symbol: string) => void
+  openOwn: (target: Target) => void
 }) {
   const c = useColors()
-  const stock = 'symbol' in item
-  const Icon = stock ? ChevronRight : ExternalLink
+  const inside = !('url' in item)
+  const Icon = inside ? ChevronRight : ExternalLink
   return (
     <Pressable
-      accessibilityRole={stock ? 'button' : 'link'}
-      accessibilityLabel={`${item.title}, ${rangeText(item.from, item.to)}, ${awayText(item.from, item.to, today)}. ${item.note}`}
-      accessibilityHint={stock ? 'Opens the stock' : `Opens the schedule of the ${item.source}`}
+      accessibilityRole={inside ? 'button' : 'link'}
+      accessibilityLabel={`${item.title}, ${rangeText(item.from, item.to)}, ${away(item, today)}. ${item.note}`}
+      accessibilityHint={
+        'url' in item
+          ? `Opens the schedule of the ${item.source}`
+          : 'symbol' in item
+            ? 'Opens the stock'
+            : 'Opens it in Ticker'
+      }
       onPress={() => {
-        if (stock) openStock(item.symbol)
+        if ('symbol' in item) openStock(item.symbol)
+        else if ('target' in item) openOwn(item.target)
         else void WebBrowser.openBrowserAsync(item.url).catch(() => {})
       }}
       style={({ pressed }) => [
@@ -94,11 +127,11 @@ function Event({
       <Day date={item.date} />
       <View style={{ flex: 1, gap: 3 }}>
         <Text style={[s.label, { color: c.ink }]}>{item.title}</Text>
-        {!stock && item.why ? <Text style={[s.small, { color: c.muted }]}>{item.why}</Text> : null}
+        {'url' in item && item.why ? (
+          <Text style={[s.small, { color: c.muted }]}>{item.why}</Text>
+        ) : null}
         <Text style={[s.small, { color: c.muted }]}>
-          <Text style={{ color: c.accent, fontWeight: '600' }}>
-            {awayText(item.from, item.to, today)}
-          </Text>
+          <Text style={{ color: c.accent, fontWeight: '600' }}>{away(item, today)}</Text>
           {` · ${item.note}`}
         </Text>
       </View>
@@ -109,26 +142,30 @@ function Event({
 
 export function CalendarPage({
   calendar,
+  own,
   mine,
   now,
   back,
   refresh,
   openStock,
+  openOwn,
 }: {
   calendar: CalendarHandle
+  own: OwnDates
   /** Stocks held or pinned. */
   mine: string[]
   now: number
   back: () => void
   refresh: () => void
   openStock: (symbol: string) => void
+  openOwn: (target: Target) => void
 }) {
   const c = useColors()
   const [view, setView] = useState<Which>('mine')
   const [all, showAll] = useState(false)
   const { data, loading, note } = calendar
   const today = localDay(now)
-  const items = data ? agenda(data, view, mine, today) : []
+  const items = agenda(data ?? nothing, view, mine, today, own.items)
   const limit = localDay(now + 75 * 86400000)
   const near = items.filter((x) => x.date <= limit)
   const shown = all ? items : near
@@ -138,7 +175,7 @@ export function CalendarPage({
     <Screen back={back} onRefresh={refresh} refreshing={loading && !data?.warming}>
       <Heading
         title="Calendar"
-        note="Days when prices often move: company results, interest rate decisions and economic reports."
+        note="Days when prices often move: company results, interest rate decisions and economic reports. For you also lists your own theses and Quant Lab runs."
       />
       <Choice options={views} value={view} onChange={setView} />
       {view === 'mine' && data ? (
@@ -156,23 +193,29 @@ export function CalendarPage({
       ) : view === 'companies' && data?.warming ? (
         <StyledText>Still gathering dates. More will appear in about a minute.</StyledText>
       ) : null}
-      {!data ? (
-        loading ? (
-          <ActivityIndicator color={c.accent} />
-        ) : (
-          <Notice message={note || 'The calendar is unavailable. Pull to retry.'} />
-        )
+      {view === 'mine' && own.missed ? (
+        <StyledText>Couldn’t check your Quant Lab runs, so their dates may be missing.</StyledText>
+      ) : null}
+      {data ? null : loading ? (
+        <ActivityIndicator color={c.accent} />
       ) : (
-        byMonth(shown).map((month) => (
-          <Section key={month.name} title={month.name}>
-            <View>
-              {month.items.map((item) => (
-                <Event key={item.key} item={item} today={today} openStock={openStock} />
-              ))}
-            </View>
-          </Section>
-        ))
+        <Notice message={note || 'The calendar is unavailable. Pull to retry.'} />
       )}
+      {byMonth(shown).map((month) => (
+        <Section key={month.name} title={month.name}>
+          <View>
+            {month.items.map((item) => (
+              <Event
+                key={item.key}
+                item={item}
+                today={today}
+                openStock={openStock}
+                openOwn={openOwn}
+              />
+            ))}
+          </View>
+        </Section>
+      ))}
       {items.length > near.length ? (
         <Link
           label={all ? 'Show fewer dates' : `Show ${items.length - near.length} later dates`}
@@ -193,6 +236,7 @@ export function CalendarPage({
 /** The next few dates on another screen, leading to the whole calendar. */
 export function ComingUp({
   calendar,
+  own,
   mine,
   now,
   count,
@@ -200,6 +244,7 @@ export function ComingUp({
   open,
 }: {
   calendar: CalendarHandle
+  own?: OwnDates
   mine: string[]
   now: number
   count: number
@@ -210,16 +255,15 @@ export function ComingUp({
   const c = useColors()
   const today = localDay(now)
   const { data } = calendar
-  const items = useMemo(
-    () =>
-      data
-        ? agenda(data, 'mine', mine, today)
-            .filter((x) => !onlyMine || 'symbol' in x)
-            .slice(0, count)
-        : [],
-    [data, mine, today, onlyMine, count],
-  )
-  if (!data) return null
+  const mineToo = own?.items
+  const { due, items } = useMemo(() => {
+    const all = agenda(data ?? nothing, 'mine', mine, today, mineToo)
+    // Several theses can wait at once. One line for them leaves room for what is coming.
+    const due = all.filter((x) => 'due' in x && x.due)
+    const items = all.filter((x) => !due.includes(x) && (!onlyMine || 'symbol' in x))
+    return { due, items: items.slice(0, due.length ? count - 1 : count) }
+  }, [data, mine, today, mineToo, onlyMine, count])
+  if (!data && !due.length && !items.length) return null
   return (
     <Card onPress={open} hint="Opens the calendar">
       <View style={s.row}>
@@ -227,6 +271,14 @@ export function ComingUp({
         <Text style={[s.label, { color: c.ink, fontSize: 17, flex: 1 }]}>Coming up</Text>
         <ChevronRight size={18} color={c.muted} />
       </View>
+      {due.length ? (
+        <View style={[s.row, { justifyContent: 'space-between' }]}>
+          <Text numberOfLines={2} style={[s.small, { color: c.ink, flex: 1 }]}>
+            {due.length === 1 ? due[0].title : `${due.length} of your theses are due`}
+          </Text>
+          <Text style={[s.small, { color: c.accent, fontWeight: '600' }]}>Ready to check</Text>
+        </View>
+      ) : null}
       {items.map((x) => (
         <View key={x.key} style={[s.row, { justifyContent: 'space-between' }]}>
           <Text numberOfLines={2} style={[s.small, { color: c.ink, flex: 1 }]}>
@@ -237,9 +289,9 @@ export function ComingUp({
           </Text>
         </View>
       ))}
-      {!items.length ? (
+      {!items.length && !due.length ? (
         <StyledText>
-          {data.warming ? 'Gathering results dates…' : 'Company results and economic dates.'}
+          {data?.warming ? 'Gathering results dates…' : 'Company results and economic dates.'}
         </StyledText>
       ) : null}
     </Card>

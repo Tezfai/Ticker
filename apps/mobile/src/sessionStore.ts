@@ -50,3 +50,36 @@ export function sessionStore(vault: Vault) {
     },
   }
 }
+
+/** Shown as it is. `damaged` means that trying again won't help. */
+export class RecordError extends Error {
+  constructor(
+    what: string,
+    readonly damaged: boolean,
+  ) {
+    super(
+      damaged
+        ? `Your saved ${what} are damaged and can’t be read. New ones can’t be saved until you load a backup or delete the damaged ones.`
+        : `Ticker can’t read your saved ${what} right now, so it won’t save anything over them. Try again in a moment.`,
+    )
+  }
+}
+/** Reads a list, and never lets one that couldn't be read pass for an empty one. */
+export async function readRecord<T>(
+  store: { getItem: (key: string) => Promise<string | null> },
+  key: string,
+  what: string,
+  decode: (raw: string | null) => T,
+): Promise<T> {
+  let raw: string | null
+  try {
+    raw = await store.getItem(key)
+  } catch {
+    throw new RecordError(what, false)
+  }
+  try {
+    return decode(raw)
+  } catch {
+    throw new RecordError(what, true)
+  }
+}
