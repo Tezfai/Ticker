@@ -31,6 +31,7 @@ import { Discovery, type Finder } from './discovery-ui'
 import { Discussion } from './discussion'
 import { EventDetail } from './event-ui'
 import type { Filing } from './feed'
+import { HistoryPage } from './history-ui'
 import { kindOf } from './holdings'
 import { useFilings } from './home-ui'
 import {
@@ -74,6 +75,7 @@ type Page =
   | { kind: 'alerts' }
   | { kind: 'analyst' }
   | { kind: 'risk' }
+  | { kind: 'history' }
   | { kind: 'calendar' }
   | LabPage
 
@@ -211,7 +213,7 @@ export function Home({ userId, username, pins, followed, onProfile, manage, onPi
     prices,
     now,
     attempt,
-    page ? page.kind === 'risk' : tab === 'Portfolio',
+    page ? page.kind === 'risk' || page.kind === 'history' : tab === 'Portfolio',
     page ? page.kind === 'calendar' : tab === 'Home',
   )
   const calendar = useCalendar(
@@ -274,6 +276,7 @@ export function Home({ userId, username, pins, followed, onProfile, manage, onPi
         openEvent={(eventId) => push({ kind: 'event', eventId })}
       />
     )
+  if (page?.kind === 'history') return <HistoryPage book={portfolio} back={back} />
   if (page?.kind === 'calendar')
     return (
       <CalendarPage
@@ -520,6 +523,7 @@ export function Home({ userId, username, pins, followed, onProfile, manage, onPi
           else if (kind) openMarket(kind, id)
         }}
         openRisk={() => push({ kind: 'risk' })}
+        openHistory={() => push({ kind: 'history' })}
         comingUp={
           <ComingUp
             calendar={calendar}

@@ -6,7 +6,7 @@ import EyeOff from 'lucide-react-native/icons/eye-off'
 import Pencil from 'lucide-react-native/icons/pencil'
 import Plus from 'lucide-react-native/icons/plus'
 import Wallet from 'lucide-react-native/icons/wallet'
-import { type ReactNode, useEffect, useMemo, useState } from 'react'
+import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
 import { ActivityIndicator, Alert, Pressable, Text, View } from 'react-native'
 import Svg, { Circle } from 'react-native-svg'
 import { bookStore } from './book'
@@ -14,6 +14,8 @@ import { formatShortDate } from './chart'
 import { changeColor } from './colors'
 import { type Asset, changeText, priceText, type Quote, when } from './crypto'
 import { Attribution, usePreview } from './crypto-ui'
+import { decodeHistory, encodeHistory, type History, noHistory, record } from './history'
+import { historyNote } from './history-ui'
 import {
   currencyOf,
   dayMove,
@@ -37,7 +39,7 @@ import {
 } from './holdings'
 import { marketStale, parseList } from './market'
 import { Card, Choice } from './quant-parts'
-import { recordKey } from './sessionStore'
+import { recordKey, sessionStore } from './sessionStore'
 import { twoWays, typedNumber } from './typed'
 import { Button, Field, Link, Notice, s, useAndroidBack, useColors } from './ui'
 
@@ -90,22 +92,47 @@ export function usePortfolio(
       active = false
     }
   }, [key, userId, waiting])
+  // Null when the record can't be read. Holdings work without it.
+  const [history, remember] = useState<History | null>()
+  const writing = useRef(false)
+  const unread = shown && history === undefined
+  useEffect(() => {
+    if (!unread) return
+    let active = true
+    sessionStore(SecureStore)
+      .getItem(recordKey('history', userId))
+      .then((raw) => {
+        if (!active) return
+        try {
+          remember(decodeHistory(raw))
+        } catch {
+          remember(null)
+        }
+      })
+      .catch(() => undefined)
+    return () => {
+      active = false
+    }
+  }, [unread, userId])
   const holdings = saved?.holdings
   const show = saved?.show ?? 'USD'
   const held = useMemo(() => Object.keys(holdings ?? {}), [holdings])
-  const holds = (kind: string) => held.some((id) => kindOf(id) === kind)
+  // What was just sold still needs a price once, to tell its last move from the sale.
+  const priced = useMemo(
+    () => [...new Set([...held, ...Object.keys(history?.units ?? {})])],
+    [held, history],
+  )
+  const holds = (kind: string) => priced.some((id) => kindOf(id) === kind)
   const us = usePreview('markets/USD', parseList, attempt, shown && holds('USD'))
   const ca = usePreview('markets/CAD', parseList, attempt, shown && holds('CAD'))
   const paid = saved?.paid
-  const mixed = held.some(
-    (id) => currencyOf(id) !== show || (paid?.[id] && paid[id].currency !== show),
-  )
-  const fx = usePreview('markets/FX', parseList, attempt, shown && mixed)
+  // The history keeps both currencies, so the rate is needed even when all holdings share one.
+  const fx = usePreview('markets/FX', parseList, attempt, shown && priced.length > 0)
   const pair = fx.data?.prices.get('USDCAD')
   const rate = pair && !marketStale(pair.at, now) ? pair : null
   const prices = useMemo(
-    () => freshPrices(held, coins, { USD: us.data?.prices, CAD: ca.data?.prices }, now),
-    [held, coins, us.data, ca.data, now],
+    () => freshPrices(priced, coins, { USD: us.data?.prices, CAD: ca.data?.prices }, now),
+    [priced, coins, us.data, ca.data, now],
   )
   const valued = useMemo(
     () => valueHoldings(holdings ?? {}, prices, show, rate?.price ?? null),
@@ -115,6 +142,35 @@ export function usePortfolio(
     () => gainsOf(valued.lines, paid ?? {}, show, rate?.price ?? null),
     [valued, paid, show, rate],
   )
+  const settled =
+    !!rate &&
+    (!holds('USD') || !!us.data) &&
+    (!holds('CAD') || !!ca.data) &&
+    (!holds('coin') || coins.size > 0)
+  useEffect(() => {
+    if (!shown || !holdings || !history || writing.current) return
+    const total = (held: Holdings) => {
+      const [USD, CAD] = (['USD', 'CAD'] as const).map(
+        (money) => valueHoldings(held, prices, money, rate?.price ?? null).total,
+      )
+      return USD === null || CAD === null ? null : { USD, CAD }
+    }
+    const next = record(history, holdings, total, now, settled)
+    if (!next) return
+    writing.current = true
+    sessionStore(SecureStore)
+      .setItem(recordKey('history', userId), encodeHistory(next))
+      .then(
+        () => {
+          writing.current = false
+          remember(next)
+        },
+        // The next price or visit tries again.
+        () => {
+          writing.current = false
+        },
+      )
+  }, [shown, holdings, history, prices, rate, now, settled, userId])
   async function keep(write: () => Promise<void>, next: Partial<NonNullable<typeof saved>>) {
     if (busy || !saved) return false
     setBusy(true)
@@ -140,6 +196,7 @@ export function usePortfolio(
     prices,
     valued,
     gains,
+    history,
     busy,
     error,
     warn,
@@ -147,6 +204,14 @@ export function usePortfolio(
     note: us.note || ca.note || fx.note,
     save: (holdings: Holdings, paid: Paid) =>
       keep(() => bookStore(SecureStore, userId).write(holdings, paid), { holdings, paid }),
+    forgetHistory: async () => {
+      if (writing.current) return
+      const done = await keep(
+        () => sessionStore(SecureStore).removeItem(recordKey('history', userId)),
+        {},
+      )
+      if (done) remember(noHistory)
+    },
     toggleMask: () => {
       const masked = !saved?.masked
       return keep(() => SecureStore.setItemAsync(`${key}.mask`, masked ? 'hidden' : 'visible'), {
@@ -200,6 +265,7 @@ export function Portfolio({
   pins,
   open,
   openRisk,
+  openHistory,
   comingUp,
 }: {
   book: PortfolioHandle
@@ -207,6 +273,7 @@ export function Portfolio({
   pins: string[]
   open: (id: string) => void
   openRisk: () => void
+  openHistory: () => void
   /** The next dates of held stocks. */
   comingUp: ReactNode
 }) {
@@ -342,7 +409,7 @@ export function Portfolio({
             onPress={() =>
               Alert.alert(
                 'Remove this holding?',
-                'The quantity and what you paid will be removed from this device.',
+                'The quantity and what you paid will be removed from this device. Your history keeps the totals from before.',
                 [
                   { text: 'Cancel', style: 'cancel' },
                   { text: 'Remove', style: 'destructive', onPress: () => void save(true) },
@@ -354,6 +421,22 @@ export function Portfolio({
       </>
     )
   }
+  const historyCard =
+    book.history === null || book.history?.points.length ? (
+      <Card onPress={openHistory} hint="Opens the history of your total">
+        <View style={s.row}>
+          <View style={{ flex: 1, gap: 3 }}>
+            <Text style={[s.label, { color: c.ink, fontSize: 17 }]}>Your total over time</Text>
+            <Text style={[s.small, { color: c.muted }]}>
+              {book.history
+                ? historyNote(book.history.points, show, masked)
+                : 'Ticker can’t read the history on this phone.'}
+            </Text>
+          </View>
+          <ChevronRight size={18} color={c.muted} />
+        </View>
+      </Card>
+    ) : null
   if (!held.length)
     return (
       <>
@@ -392,6 +475,7 @@ export function Portfolio({
           </Text>
           <Button label="Add a holding" onPress={() => choose('add')} />
         </View>
+        {historyCard}
         {pins.length ? (
           <View style={{ gap: 6 }}>
             <Text style={[s.label, { color: c.muted }]}>Add from your watchlist</Text>
@@ -512,6 +596,7 @@ export function Portfolio({
       {error || (total === null && !loading && book.note) ? (
         <Notice message={error || book.note} />
       ) : null}
+      {historyCard}
       {lines.length > 0 ? (
         <Card onPress={openRisk} hint="Opens the risk check">
           <View style={s.row}>

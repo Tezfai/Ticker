@@ -185,9 +185,17 @@ export function BackupPage({ userId, back }: { userId: string; back: () => void 
           ) : null}
           {isEmpty(found.kept) ? null : (
             <StyledText as="body">
-              Everything else is added to what is already here. Nothing is removed or doubled.
+              Theses, alerts, saved stories and strategy tests are added to what is already here.
+              None are removed or doubled.
             </StyledText>
           )}
+          {file.history && phone.history ? (
+            <StyledText as="body">
+              {file.history > phone.history
+                ? 'The history in the file is longer, so it replaces the one on this phone.'
+                : 'The history on this phone is at least as long as the one in the file, so it stays.'}
+            </StyledText>
+          ) : null}
         </Card>
       </Screen>
     )

@@ -7,7 +7,7 @@ export type Vault = {
 }
 /** Where a feature keeps its record for one account. Backups read the same places. */
 export const recordKey = (
-  name: 'alerts' | 'flex' | 'holdings' | 'reading' | 'theses' | 'usage',
+  name: 'alerts' | 'flex' | 'history' | 'holdings' | 'reading' | 'theses' | 'usage',
   userId: string,
 ) => `ticker.${name}.${userId}`
 

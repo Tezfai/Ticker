@@ -9,6 +9,7 @@ import { bookStore } from './book'
 import { decodeSaved, type Entry, savedLimit } from './briefing'
 import { localDay } from './calendar'
 import { decodeFlex, emptyFlex, type FlexStore, keyOf, testLimit } from './flex'
+import { decodeHistory, encodeHistory, type History, longerHistory, noHistory } from './history'
 import { decodeBook, type Holdings, type Paid } from './holdings'
 import { recordKey, sessionStore, type Vault } from './sessionStore'
 import { decodeTheses, maxTheses, type Thesis } from './theses'
@@ -16,6 +17,7 @@ import { decodeTheses, maxTheses, type Thesis } from './theses'
 /** Everything that exists only on this device, apart from display choices and usage counts. */
 export type Kept = {
   holdings: { holdings: Holdings; paid: Paid }
+  history: History
   theses: Thesis[]
   alerts: AlertStore
   reading: Entry[]
@@ -24,6 +26,7 @@ export type Kept = {
 export type Part = keyof Kept
 export const partNames: Record<Part, string> = {
   holdings: 'Holdings',
+  history: 'Days of history',
   theses: 'Theses',
   alerts: 'Alerts',
   reading: 'Saved stories',
@@ -32,6 +35,7 @@ export const partNames: Record<Part, string> = {
 export const parts = Object.keys(partNames) as Part[]
 const nothing = (): Kept => ({
   holdings: { holdings: {}, paid: {} },
+  history: noHistory,
   theses: [],
   alerts: { rules: [], deliveries: [] },
   reading: [],
@@ -40,6 +44,7 @@ const nothing = (): Kept => ({
 
 export const countOf = (kept: Kept): Record<Part, number> => ({
   holdings: Object.keys(kept.holdings.holdings).length,
+  history: kept.history.points.length,
   theses: kept.theses.length,
   alerts: kept.alerts.rules.length,
   reading: kept.reading.length,
@@ -60,7 +65,8 @@ export async function readKept(vault: Vault, userId: string, now: number) {
   const store = sessionStore(vault)
   const book = await bookStore(vault, userId).read()
   const text = async (part: Part) => store.getItem(recordKey(part, userId))
-  const [theses, alerts, reading, flex] = [
+  const [history, theses, alerts, reading, flex] = [
+    await text('history'),
     await text('theses'),
     await text('alerts'),
     await text('reading'),
@@ -76,6 +82,7 @@ export async function readKept(vault: Vault, userId: string, now: number) {
     }
   }
   take('holdings', book)
+  take('history', () => decodeHistory(history))
   take('theses', () => decodeTheses(theses))
   take('alerts', () => decodeAlertStore(alerts))
   take('reading', () => decodeSaved(reading, now))
@@ -83,16 +90,24 @@ export async function readKept(vault: Vault, userId: string, now: number) {
   return { kept, damaged }
 }
 
-const version = 1
+/** The second version added the history. */
+const version = 2
 /** More than the fullest phone could hold. */
 export const maxBackupBytes = 5_000_000
 export const backupName = (now: number) => `Ticker backup ${localDay(now)}.json`
 
 /** The file says nothing about the account, so it works after signing up with another address. */
-export function encodeBackup({ holdings, ...rest }: Kept, now: number) {
+export function encodeBackup({ holdings, history, ...rest }: Kept, now: number) {
   const book = { units: holdings.holdings, paid: holdings.paid }
   return JSON.stringify(
-    { app: 'ticker', version, savedAt: new Date(now).toISOString(), ...rest, holdings: book },
+    {
+      app: 'ticker',
+      version,
+      savedAt: new Date(now).toISOString(),
+      ...rest,
+      history: JSON.parse(encodeHistory(history)),
+      holdings: book,
+    },
     null,
     1,
   )
@@ -115,7 +130,8 @@ export function decodeBackup(text: string, now: number): { savedAt: string; kept
     throw new BackupError('This backup comes from a newer Ticker. Update the app, then try again.')
   try {
     const part = (name: Part) => JSON.stringify(file[name] ?? null)
-    if (file.version !== version || Number.isNaN(Date.parse(String(file.savedAt))))
+    const older = file.version === 1
+    if ((file.version !== version && !older) || Number.isNaN(Date.parse(String(file.savedAt))))
       throw new Error()
     const alerts = decodeAlertStore(part('alerts'))
     const flex = decodeFlex(part('flex'))
@@ -131,6 +147,7 @@ export function decodeBackup(text: string, now: number): { savedAt: string; kept
       throw new Error()
     const kept = {
       holdings: decodeBook(part('holdings')),
+      history: older ? noHistory : decodeHistory(part('history')),
       theses: decodeTheses(part('theses')),
       alerts,
       reading: decodeSaved(part('reading'), now),
@@ -155,7 +172,7 @@ const progress = (t: Thesis) => (t.resolution ? 1000 : 0) + t.versions.length
 
 /**
  * Adds a file to what the phone has. Only holdings are replaced, because adding up two lists would
- * bring back what was sold. Nothing else can be lost, so an older file can't hide a wrong thesis or
+ * bring back what was sold, and the longer history stays. Nothing else can be lost, so an older file can't hide a wrong thesis or
  * lower the number of ideas tried.
  */
 export function combine(mine: Kept, file: Kept) {
@@ -188,6 +205,7 @@ export function combine(mine: Kept, file: Kept) {
   const newest = <T>(items: T[], at: (x: T) => number) => [...items].sort((a, b) => at(b) - at(a))
   const kept: Kept = {
     holdings: holdsAny(file, 'holdings') ? file.holdings : mine.holdings,
+    history: longerHistory(mine.history, file.history),
     theses: newest(theses.items, (t) => Date.parse(t.createdAt)),
     alerts: {
       rules: newest(rules.items, (r) => Date.parse(r.createdAt)),
@@ -220,6 +238,8 @@ export function combine(mine: Kept, file: Kept) {
 export async function loadKept(vault: Vault, userId: string, file: Kept, now: number) {
   const store = sessionStore(vault)
   const { kept, left } = combine((await readKept(vault, userId, now)).kept, file)
+  if (holdsAny(file, 'history'))
+    await store.setItem(recordKey('history', userId), encodeHistory(kept.history))
   for (const part of ['theses', 'alerts', 'reading', 'flex'] as const)
     if (holdsAny(file, part))
       await store.setItem(recordKey(part, userId), JSON.stringify(kept[part]))

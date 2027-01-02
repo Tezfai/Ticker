@@ -15,6 +15,7 @@ import {
 } from '../src/backup'
 import { bookStore } from '../src/book'
 import { emptyFlex, type Idea, keyOf, type Tested, testLimit } from '../src/flex'
+import { type History, noHistory } from '../src/history'
 import { recordKey, sessionStore } from '../src/sessionStore'
 import { appendRevision, createThesis, invalidateThesis, maxTheses } from '../src/theses'
 
@@ -90,11 +91,22 @@ const story = (letter: string) => ({
   title: 'Bitcoin update',
   publishedAt: '2026-12-22T15:00:00Z',
 })
+/** One recorded day after another, from 1 December. */
+const history = (days: number): History => ({
+  units: { AAPL: '3' },
+  at: now - day,
+  points: Array.from({ length: days }, (_, i) => ({
+    day: `2026-12-${String(i + 1).padStart(2, '0')}`,
+    value: { USD: 60000n + BigInt(i), CAD: 82000n },
+    moved: { USD: i ? 1n : 0n, CAD: 0n },
+  })),
+})
 const full = (): Kept => ({
   holdings: {
     holdings: { AAPL: '3', bitcoin: '0.02' },
     paid: { AAPL: { amount: '600.50', currency: 'CAD' } },
   },
+  history: history(3),
   theses: [thesis('t-1')],
   alerts: {
     rules: [rule('r-1', 250)],
@@ -118,6 +130,7 @@ const full = (): Kept => ({
 })
 const none = (): Kept => ({
   holdings: { holdings: {}, paid: {} },
+  history: noHistory,
   theses: [],
   alerts: { rules: [], deliveries: [] },
   reading: [],
@@ -170,7 +183,7 @@ test('other files, cut off files and altered records are refused as a whole', ()
     )
   for (const value of ['', 'null', '[]', '{}', '"ticker"', 'hello', text.slice(0, -5)])
     refuse(value, /isn’t a Ticker backup/)
-  refuse(JSON.stringify({ ...JSON.parse(text), version: 2 }), /newer Ticker/)
+  refuse(JSON.stringify({ ...JSON.parse(text), version: 3 }), /newer Ticker/)
   const change = (edit: (file: ReturnType<typeof JSON.parse>) => void) => {
     const file = JSON.parse(text)
     edit(file)
@@ -178,6 +191,8 @@ test('other files, cut off files and altered records are refused as a whole', ()
   }
   change((f) => delete f.holdings)
   change((f) => delete f.theses)
+  change((f) => delete f.history)
+  change((f) => (f.history.days = f.history.days.replace('20261202', '20261201')))
   change((f) => delete f.alerts)
   change((f) => delete f.reading)
   change((f) => delete f.flex)
@@ -194,9 +209,21 @@ test('other files, cut off files and altered records are refused as a whole', ()
   change((f) => (f.flex.ideas = 1))
 })
 
+test('a file from before the history still loads and leaves the phone’s own history', () => {
+  const { history: _, ...older } = JSON.parse(encodeBackup(full(), now))
+  const { kept } = decodeBackup(JSON.stringify({ ...older, version: 1 }), now)
+  assert.deepEqual(kept, { ...full(), history: noHistory })
+  const mine = { ...none(), history: history(2) }
+  assert.deepEqual(combine(mine, kept).kept.history, history(2))
+  // The longer record wins in both directions.
+  assert.deepEqual(combine(mine, full()).kept.history, history(3))
+  assert.deepEqual(combine(full(), mine).kept.history, history(3))
+})
+
 test('loading replaces holdings and only adds to everything else', () => {
   const mine: Kept = {
     holdings: { holdings: { KO: '9' }, paid: {} },
+    history: history(2),
     theses: [thesis('t-2', now - day)],
     alerts: { rules: [rule('r-9', 250), rule('r-2', 300)], deliveries: [] },
     reading: [story('b')],
@@ -216,7 +243,14 @@ test('loading replaces holdings and only adds to everything else', () => {
     ['b', 'a'],
   )
   assert.equal(kept.flex.ideas, 7)
-  assert.deepEqual(countOf(kept), { holdings: 2, theses: 2, alerts: 2, reading: 2, flex: 2 })
+  assert.deepEqual(countOf(kept), {
+    holdings: 2,
+    history: 3,
+    theses: 2,
+    alerts: 2,
+    reading: 2,
+    flex: 2,
+  })
   assert.deepEqual(left, { theses: 0, alerts: 0, reading: 0, flex: 0 })
   // A second time changes nothing, and an empty file takes nothing away.
   assert.deepEqual(combine(kept, full()).kept, kept)
